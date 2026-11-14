@@ -64,7 +64,7 @@
             </div>
 
             <label class="remember">
-                <input type="checkbox" name="remember" value="1" @checked(old('remember'))>
+                <input type="checkbox" name="remember" value="1" @checked(old('remember', true))>
                 {{ __('filament-panels::pages/auth/login.form.remember.label') }}
             </label>
 
