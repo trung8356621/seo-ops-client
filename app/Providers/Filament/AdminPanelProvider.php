@@ -92,6 +92,7 @@ class AdminPanelProvider extends PanelProvider
             HelpTopicEdit::class,
             HelpTopicCreate::class,
             \App\Filament\Pages\SystemPerformanceSettings::class,
+            \App\Filament\Pages\EmailSmtpSettings::class,
         ];
         $resources = [];
 

@@ -44,6 +44,19 @@ final class CoreSettingsBootstrap
         ));
 
         $registry->registerCore(new SettingsSection(
+            id: 'email-smtp',
+            label: 'smtp.nav',
+            icon: 'heroicon-o-envelope',
+            url: $this->pageUrl(
+                'App\\Filament\\Pages\\EmailSmtpSettings',
+                '/admin/settings/email-smtp',
+            ),
+            owner: 'core',
+            sort: 18,
+            coreShared: true,
+        ));
+
+        $registry->registerCore(new SettingsSection(
             id: 'ai-center',
             label: 'AI Center',
             icon: 'heroicon-o-cpu-chip',

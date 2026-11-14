@@ -37,6 +37,7 @@ final class CoreSettingsSurfacesContractTest extends TestCase
             'SemanticRoutingPage',
             'AiConnectionResource',
             'PromptResource',
+            'EmailSmtpSettings',
         ] as $needle) {
             self::assertStringContainsString($needle, $source);
         }
@@ -50,7 +51,7 @@ final class CoreSettingsSurfacesContractTest extends TestCase
 
         $ids = array_map(static fn ($s) => $s->id, $registry->all());
 
-        foreach (['general', 'workflows', 'ai-center', 'editor', 'keywords', 'api', 'scoring', 'import-export'] as $id) {
+        foreach (['general', 'email-smtp', 'workflows', 'ai-center', 'editor', 'keywords', 'api', 'scoring', 'import-export'] as $id) {
             self::assertContains($id, $ids, "missing settings section {$id}");
         }
         self::assertNotContains('members', $ids);

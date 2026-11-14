@@ -53,6 +53,7 @@ class AppServiceProvider extends ServiceProvider
             \Omnichannel\Addons\Seo\Services\ConfigurationSync\ConfigHttpSender::class,
             \Omnichannel\Addons\Seo\Services\ConfigurationSync\LaravelConfigHttpSender::class,
         );
+        $this->app->singleton(\App\Core\Mail\SmtpSettings::class);
         $this->registerInterventionImageManager();
         $this->app->bind(FilamentLogoutResponse::class, CanonicalLogoutResponse::class);
 

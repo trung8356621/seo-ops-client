@@ -158,6 +158,10 @@ Artisan::command('seo:media-flatten-paths {--dry-run}', function () {
 
 Schedule::command('ai:wallet-check-balance')->hourly();
 
+Schedule::command('notifications:smtp-deliver --limit=50')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(4);
+
 if ((bool) config('configuration-sync.schedule_enabled', false)) {
     Schedule::command('seo:config-sync')
         ->hourly()
