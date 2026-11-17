@@ -19,6 +19,7 @@ enum SmtpEncryption: string
 
     /**
      * Laravel 12 mailers.smtp.scheme (replaces legacy MAIL_ENCRYPTION).
+     * null → MailManager picks smtps for 465, smtp (STARTTLS) otherwise.
      */
     public function mailScheme(): ?string
     {
@@ -26,5 +27,21 @@ enum SmtpEncryption: string
             self::Ssl => 'smtps',
             self::Tls, self::None => null,
         };
+    }
+
+    public function suggestedPort(): int
+    {
+        return match ($this) {
+            self::Ssl => 465,
+            self::Tls, self::None => 587,
+        };
+    }
+
+    /**
+     * Symfony DSN option — disable auto STARTTLS only for explicit "none".
+     */
+    public function autoTls(): bool
+    {
+        return $this !== self::None;
     }
 }

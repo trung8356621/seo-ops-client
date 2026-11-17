@@ -67,7 +67,9 @@ final class SmtpSettings
      *   status: string,
      *   last_test_at: ?string,
      *   last_test_error: ?string,
-     *   has_password: bool
+     *   has_password: bool,
+     *   password_decryptable: bool,
+     *   readiness_error: ?string
      * }
      */
     public function publicSnapshot(): array
@@ -75,10 +77,10 @@ final class SmtpSettings
         $raw = $this->raw();
 
         return [
-            self::KEY_ENABLED => (bool) ($raw[self::KEY_ENABLED] ?? false),
+            self::KEY_ENABLED => $this->isEnabled(),
             self::KEY_PROVIDER => SmtpProviderMode::tryFromMixed($raw[self::KEY_PROVIDER] ?? null)->value,
             self::KEY_HOST => (string) ($raw[self::KEY_HOST] ?? ''),
-            self::KEY_PORT => (int) ($raw[self::KEY_PORT] ?? 587),
+            self::KEY_PORT => (int) ($raw[self::KEY_PORT] ?? self::GMAIL_PORT),
             self::KEY_USERNAME => (string) ($raw[self::KEY_USERNAME] ?? ''),
             self::KEY_ENCRYPTION => SmtpEncryption::tryFromMixed($raw[self::KEY_ENCRYPTION] ?? null)->value,
             self::KEY_FROM_EMAIL => (string) ($raw[self::KEY_FROM_EMAIL] ?? ''),
@@ -87,15 +89,53 @@ final class SmtpSettings
             self::KEY_STATUS => $this->status()->value,
             self::KEY_LAST_TEST_AT => isset($raw[self::KEY_LAST_TEST_AT]) ? (string) $raw[self::KEY_LAST_TEST_AT] : null,
             self::KEY_LAST_TEST_ERROR => isset($raw[self::KEY_LAST_TEST_ERROR]) ? (string) $raw[self::KEY_LAST_TEST_ERROR] : null,
-            'has_password' => $this->hasPassword(),
+            'has_password' => $this->hasPasswordCiphertext(),
+            'password_decryptable' => $this->canDecryptPassword(),
+            'readiness_error' => $this->readinessError(),
         ];
+    }
+
+    public function isEnabled(): bool
+    {
+        $raw = $this->raw();
+        if (! array_key_exists(self::KEY_ENABLED, $raw)) {
+            // New / legacy rows without the flag: treat as enabled so complete configs are usable.
+            return true;
+        }
+
+        $enabled = $this->parseBool($raw[self::KEY_ENABLED], true);
+        if ($enabled) {
+            return true;
+        }
+
+        // Legacy bug fingerprint: complete transport was saved with enabled=false while status
+        // stayed not_configured (Toggle defaulted off on first hydrate). Do not treat intentional
+        // Disabled status the same way.
+        $storedStatus = SmtpStatus::tryFromMixed($raw[self::KEY_STATUS] ?? null);
+        if (
+            $storedStatus === SmtpStatus::NotConfigured
+            && $this->hasCompleteTransportFields()
+        ) {
+            return true;
+        }
+
+        return false;
     }
 
     public function isDeliveryReady(): bool
     {
+        return $this->readinessError() === null;
+    }
+
+    /**
+     * Human-readable blocker for Test Email / status — never generic when config is present.
+     */
+    public function readinessError(): ?string
+    {
         $raw = $this->raw();
-        if (! (bool) ($raw[self::KEY_ENABLED] ?? false)) {
-            return false;
+
+        if (! $this->isEnabled()) {
+            return 'smtp.readiness_disabled';
         }
 
         $host = trim((string) ($raw[self::KEY_HOST] ?? ''));
@@ -104,20 +144,51 @@ final class SmtpSettings
         $recipient = trim((string) ($raw[self::KEY_RECIPIENT] ?? ''));
         $port = (int) ($raw[self::KEY_PORT] ?? 0);
 
-        if ($host === '' || $username === '' || $from === '' || $recipient === '') {
-            return false;
+        if ($host === '') {
+            return 'smtp.readiness_missing_host';
         }
         if ($port < 1 || $port > 65535) {
-            return false;
+            return 'smtp.readiness_invalid_port';
         }
-        if (! $this->hasPassword()) {
-            return false;
+        if ($username === '' || ! filter_var($username, FILTER_VALIDATE_EMAIL)) {
+            return 'smtp.readiness_missing_username';
         }
-        if (! filter_var($from, FILTER_VALIDATE_EMAIL)) {
-            return false;
+        if ($from === '' || ! filter_var($from, FILTER_VALIDATE_EMAIL)) {
+            return 'smtp.readiness_missing_from';
+        }
+        if ($this->recipientList() === []) {
+            return 'smtp.readiness_missing_recipient';
+        }
+        if (! $this->hasPasswordCiphertext()) {
+            return 'smtp.readiness_missing_password';
+        }
+        if (! $this->canDecryptPassword()) {
+            return 'smtp.readiness_password_undecryptable';
         }
 
-        return $this->recipientList() !== [];
+        return null;
+    }
+
+    /**
+     * Transport fields present (ignores enabled + decrypt) — used for status UX.
+     */
+    public function hasCompleteTransportFields(): bool
+    {
+        $raw = $this->raw();
+        $host = trim((string) ($raw[self::KEY_HOST] ?? ''));
+        $username = trim((string) ($raw[self::KEY_USERNAME] ?? ''));
+        $from = trim((string) ($raw[self::KEY_FROM_EMAIL] ?? ''));
+        $port = (int) ($raw[self::KEY_PORT] ?? 0);
+
+        return $host !== ''
+            && $username !== ''
+            && filter_var($username, FILTER_VALIDATE_EMAIL) !== false
+            && $from !== ''
+            && filter_var($from, FILTER_VALIDATE_EMAIL) !== false
+            && $port >= 1
+            && $port <= 65535
+            && $this->recipientList() !== []
+            && $this->hasPasswordCiphertext();
     }
 
     /**
@@ -150,25 +221,46 @@ final class SmtpSettings
         }
 
         try {
-            return Crypt::decryptString($encrypted);
+            $plain = Crypt::decryptString($encrypted);
+
+            return is_string($plain) && $plain !== '' ? $plain : null;
         } catch (Throwable) {
             return null;
         }
     }
 
+    public function hasPasswordCiphertext(): bool
+    {
+        return trim((string) ($this->raw()[self::KEY_PASSWORD_ENCRYPTED] ?? '')) !== '';
+    }
+
+    public function canDecryptPassword(): bool
+    {
+        return $this->decryptedPassword() !== null;
+    }
+
+    /** @deprecated use hasPasswordCiphertext/canDecryptPassword */
     public function hasPassword(): bool
     {
-        return trim((string) ($this->raw()[self::KEY_PASSWORD_ENCRYPTED] ?? '')) !== ''
-            && $this->decryptedPassword() !== null;
+        return $this->canDecryptPassword();
     }
 
     public function status(): SmtpStatus
     {
         if (! $this->isDeliveryReady()) {
+            if (! $this->isEnabled() && $this->hasCompleteTransportFields()) {
+                return SmtpStatus::Disabled;
+            }
+
             return SmtpStatus::NotConfigured;
         }
 
-        return SmtpStatus::tryFromMixed($this->raw()[self::KEY_STATUS] ?? null);
+        $stored = SmtpStatus::tryFromMixed($this->raw()[self::KEY_STATUS] ?? null);
+        if (in_array($stored, [SmtpStatus::NotConfigured, SmtpStatus::Disabled], true)) {
+            return SmtpStatus::Configured;
+        }
+
+        return $stored;
     }
 
     /**
@@ -178,13 +270,22 @@ final class SmtpSettings
     public function save(array $input): array
     {
         $provider = SmtpProviderMode::tryFromMixed($input[self::KEY_PROVIDER] ?? SmtpProviderMode::Gmail->value);
-        $enabled = filter_var($input[self::KEY_ENABLED] ?? true, FILTER_VALIDATE_BOOLEAN);
+        $enabled = array_key_exists(self::KEY_ENABLED, $input)
+            ? $this->parseBool($input[self::KEY_ENABLED], true)
+            : true;
 
         if ($provider === SmtpProviderMode::Gmail) {
             $username = strtolower(trim((string) ($input[self::KEY_USERNAME] ?? $input['gmail_address'] ?? '')));
             $host = self::GMAIL_HOST;
-            $port = self::GMAIL_PORT;
-            $encryption = SmtpEncryption::Tls;
+            // Default TLS/587; allow Advanced SSL/465 when outbound 587 is blocked (common on some VPS).
+            $encryption = SmtpEncryption::tryFromMixed($input[self::KEY_ENCRYPTION] ?? SmtpEncryption::Tls->value);
+            if ($encryption === SmtpEncryption::None) {
+                $encryption = SmtpEncryption::Tls;
+            }
+            $port = (int) ($input[self::KEY_PORT] ?? 0);
+            if ($port < 1 || $port > 65535) {
+                $port = $encryption->suggestedPort();
+            }
             $fromEmail = $username;
             $fromName = trim((string) ($input[self::KEY_FROM_NAME] ?? self::DEFAULT_FROM_NAME));
             if ($fromName === '') {
@@ -226,6 +327,7 @@ final class SmtpSettings
             return ['ok' => false, 'errors' => $errors, 'snapshot' => $this->publicSnapshot()];
         }
 
+        // Never wipe an existing ciphertext when the password field is blank.
         $passwordEncrypted = $existingEncrypted;
         if (trim($passwordInput) !== '') {
             $secret = trim($passwordInput);
@@ -233,6 +335,15 @@ final class SmtpSettings
                 $secret = preg_replace('/\s+/', '', $secret) ?? $secret;
             }
             $passwordEncrypted = Crypt::encryptString($secret);
+        }
+
+        $previousStatus = SmtpStatus::tryFromMixed($this->raw()[self::KEY_STATUS] ?? null);
+        if (! $enabled) {
+            $nextStatus = SmtpStatus::Disabled->value;
+        } elseif (in_array($previousStatus, [SmtpStatus::TestSuccessful, SmtpStatus::TestFailed], true)) {
+            $nextStatus = $previousStatus->value;
+        } else {
+            $nextStatus = SmtpStatus::Configured->value;
         }
 
         $payload = [
@@ -246,9 +357,7 @@ final class SmtpSettings
             self::KEY_FROM_EMAIL => $fromEmail,
             self::KEY_FROM_NAME => $fromName,
             self::KEY_RECIPIENT => $recipient,
-            self::KEY_STATUS => $enabled
-                ? SmtpStatus::Configured->value
-                : SmtpStatus::NotConfigured->value,
+            self::KEY_STATUS => $nextStatus,
             self::KEY_LAST_TEST_AT => $this->raw()[self::KEY_LAST_TEST_AT] ?? null,
             self::KEY_LAST_TEST_ERROR => $this->raw()[self::KEY_LAST_TEST_ERROR] ?? null,
         ];
@@ -287,14 +396,21 @@ final class SmtpSettings
         $raw = $this->raw();
         $encryption = SmtpEncryption::tryFromMixed($raw[self::KEY_ENCRYPTION] ?? null);
 
+        $port = (int) ($raw[self::KEY_PORT] ?? $encryption->suggestedPort());
+        $scheme = $encryption->mailScheme();
+        if ($scheme === null && $port === 465) {
+            $scheme = 'smtps';
+        }
+
         return [
             'transport' => 'smtp',
-            'scheme' => $encryption->mailScheme(),
+            'scheme' => $scheme,
             'host' => (string) ($raw[self::KEY_HOST] ?? ''),
-            'port' => (int) ($raw[self::KEY_PORT] ?? 587),
+            'port' => $port,
             'username' => (string) ($raw[self::KEY_USERNAME] ?? ''),
             'password' => (string) ($this->decryptedPassword() ?? ''),
-            'timeout' => 20,
+            'timeout' => 30,
+            'auto_tls' => $encryption->autoTls(),
             'local_domain' => parse_url((string) config('app.url', 'http://localhost'), PHP_URL_HOST) ?: 'localhost',
         ];
     }
@@ -362,6 +478,29 @@ final class SmtpSettings
         }
     }
 
+    private function parseBool(mixed $value, bool $default): bool
+    {
+        if ($value === null) {
+            return $default;
+        }
+        if (is_bool($value)) {
+            return $value;
+        }
+        if (is_int($value) || is_float($value)) {
+            return (int) $value === 1;
+        }
+        if (is_string($value)) {
+            $trimmed = strtolower(trim($value));
+            if ($trimmed === '') {
+                return $default;
+            }
+
+            return filter_var($trimmed, FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return (bool) $value;
+    }
+
     /**
      * @return list<string>
      */
@@ -377,6 +516,7 @@ final class SmtpSettings
         bool $hasExistingPassword,
     ): array {
         if (! $enabled) {
+            // Allow saving a pause without wiping existing transport fields.
             return [];
         }
 

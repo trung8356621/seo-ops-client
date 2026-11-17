@@ -6,6 +6,7 @@ namespace App\Mail;
 
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
@@ -23,7 +24,9 @@ final class OperationalNotificationMail extends Mailable
      *   website: string,
      *   status: string,
      *   occurred_at: string,
-     *   link: ?string
+     *   link: ?string,
+     *   from_address?: string,
+     *   from_name?: string
      * }  $payload
      */
     public function __construct(
@@ -32,6 +35,16 @@ final class OperationalNotificationMail extends Mailable
 
     public function envelope(): Envelope
     {
+        $fromAddress = trim((string) ($this->payload['from_address'] ?? ''));
+        $fromName = trim((string) ($this->payload['from_name'] ?? 'SEO-OPS'));
+
+        if ($fromAddress !== '' && filter_var($fromAddress, FILTER_VALIDATE_EMAIL)) {
+            return new Envelope(
+                from: new Address($fromAddress, $fromName !== '' ? $fromName : 'SEO-OPS'),
+                subject: $this->payload['subject'],
+            );
+        }
+
         return new Envelope(
             subject: $this->payload['subject'],
         );
@@ -40,10 +53,11 @@ final class OperationalNotificationMail extends Mailable
     public function content(): Content
     {
         return new Content(
-            html: 'mail.operational-notification',
+            view: 'mail.operational-notification',
             with: [
                 'title' => $this->payload['title'],
-                'message' => $this->payload['message'],
+                // Do not pass "message" — Laravel mail views reserve $message as Illuminate\Mail\Message.
+                'bodyText' => $this->payload['message'],
                 'website' => $this->payload['website'],
                 'status' => $this->payload['status'],
                 'occurredAt' => $this->payload['occurred_at'],

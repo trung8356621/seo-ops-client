@@ -8,6 +8,7 @@ enum SmtpStatus: string
 {
     case NotConfigured = 'not_configured';
     case Configured = 'configured';
+    case Disabled = 'disabled';
     case TestFailed = 'test_failed';
     case TestSuccessful = 'test_successful';
 

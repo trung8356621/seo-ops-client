@@ -14,6 +14,7 @@ final class OperationalNotificationSmtpDispatcher
 {
     public function __construct(
         private readonly SmtpSettings $settings,
+        private readonly SmtpQuotaBackoff $quotaBackoff,
     ) {}
 
     public function dispatchAfterPersist(?string $notificationId): void
@@ -25,6 +26,10 @@ final class OperationalNotificationSmtpDispatcher
 
         try {
             if (! $this->settings->isDeliveryReady()) {
+                return;
+            }
+            // Keep DB row; backlog resumes after pause expires.
+            if ($this->quotaBackoff->isPaused()) {
                 return;
             }
 

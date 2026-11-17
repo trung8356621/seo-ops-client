@@ -7,6 +7,7 @@ namespace Tests\Unit\Mail;
 use App\Core\Mail\OperationalNotificationSmtpDelivery;
 use App\Core\Mail\SmtpMailerConfigurer;
 use App\Core\Mail\SmtpProviderMode;
+use App\Core\Mail\SmtpQuotaBackoff;
 use App\Core\Mail\SmtpSettings;
 use App\Core\Mail\SmtpStatus;
 use App\Mail\OperationalNotificationMail;
@@ -72,6 +73,7 @@ final class SmtpNotificationDeliveryTest extends TestCase
         WpOption::clearRequestCache();
         Cache::flush();
         app(SmtpSettings::class)->forgetMemo();
+        app(SmtpQuotaBackoff::class)->clear();
         Config::set('mail.default', 'array');
         Config::set('mail.mailers.array', ['transport' => 'array']);
     }
@@ -229,6 +231,30 @@ final class SmtpNotificationDeliveryTest extends TestCase
         self::assertArrayNotHasKey('password', $snap);
         self::assertArrayNotHasKey(SmtpSettings::KEY_PASSWORD_ENCRYPTED, $snap);
         self::assertSame('abcdefghijklmnop', $settings->decryptedPassword());
+
+        $transport = $settings->transportConfig();
+        self::assertSame('smtp', $transport['transport']);
+        self::assertTrue($transport['auto_tls']);
+        self::assertArrayNotHasKey('password_encrypted', $transport);
+    }
+
+    public function test_gmail_ssl_465_transport_uses_smtps_scheme(): void
+    {
+        $settings = app(SmtpSettings::class);
+        $result = $settings->save([
+            SmtpSettings::KEY_ENABLED => true,
+            SmtpSettings::KEY_PROVIDER => SmtpProviderMode::Gmail->value,
+            SmtpSettings::KEY_USERNAME => 'ops@gmail.com',
+            SmtpSettings::KEY_RECIPIENT => 'ops@gmail.com',
+            SmtpSettings::KEY_ENCRYPTION => 'ssl',
+            SmtpSettings::KEY_PORT => 465,
+            'password' => 'abcdefghijklmnop',
+        ]);
+        self::assertTrue($result['ok'], implode(',', $result['errors']));
+        $transport = $settings->transportConfig();
+        self::assertSame('smtps', $transport['scheme']);
+        self::assertSame(465, $transport['port']);
+        self::assertSame(SmtpSettings::GMAIL_HOST, $transport['host']);
     }
 
     public function test_blank_password_keeps_existing(): void
@@ -293,6 +319,146 @@ final class SmtpNotificationDeliveryTest extends TestCase
         self::assertStringContainsString('email-smtp', $bootstrap);
         $console = (string) file_get_contents(base_path('routes/console.php'));
         self::assertStringContainsString('notifications:smtp-deliver', $console);
+    }
+
+    public function test_mailable_view_does_not_use_reserved_message_variable(): void
+    {
+        $src = (string) file_get_contents(base_path('app/Mail/OperationalNotificationMail.php'));
+        self::assertStringContainsString("'bodyText'", $src);
+        self::assertStringNotContainsString("'message' => \$this->payload['message']", $src);
+
+        $mailable = new OperationalNotificationMail([
+            'subject' => '[SEO-OPS] Test',
+            'title' => 'Title',
+            'message' => 'Body copy must render',
+            'website' => 'example.com',
+            'status' => 'Test',
+            'occurred_at' => '2026-01-01 00:00:00',
+            'link' => 'https://example.com',
+        ]);
+        $html = $mailable->render();
+        self::assertStringContainsString('Body copy must render', $html);
+        self::assertStringContainsString('example.com', $html);
+    }
+
+    public function test_legacy_enabled_false_with_complete_transport_is_delivery_ready(): void
+    {
+        // Reproduce production bug: fields + encrypted password saved, enabled=false, status=not_configured.
+        WpOption::set(SmtpSettings::OPTION_KEY, [
+            SmtpSettings::KEY_ENABLED => false,
+            SmtpSettings::KEY_PROVIDER => SmtpProviderMode::Gmail->value,
+            SmtpSettings::KEY_HOST => SmtpSettings::GMAIL_HOST,
+            SmtpSettings::KEY_PORT => 587,
+            SmtpSettings::KEY_USERNAME => 'ops@gmail.com',
+            SmtpSettings::KEY_PASSWORD_ENCRYPTED => \Illuminate\Support\Facades\Crypt::encryptString('abcdefghijklmnop'),
+            SmtpSettings::KEY_ENCRYPTION => 'tls',
+            SmtpSettings::KEY_FROM_EMAIL => 'ops@gmail.com',
+            SmtpSettings::KEY_FROM_NAME => 'SEO-OPS',
+            SmtpSettings::KEY_RECIPIENT => 'ops@gmail.com',
+            SmtpSettings::KEY_STATUS => SmtpStatus::NotConfigured->value,
+        ], 'no');
+        app(SmtpSettings::class)->forgetMemo();
+
+        $settings = app(SmtpSettings::class);
+        self::assertTrue($settings->isDeliveryReady());
+        self::assertSame(SmtpStatus::Configured, $settings->status());
+        self::assertNull($settings->readinessError());
+    }
+
+    public function test_intentional_disable_is_not_generic_not_configured(): void
+    {
+        $this->configureSmtpReady();
+        app(SmtpSettings::class)->save([
+            SmtpSettings::KEY_ENABLED => false,
+            SmtpSettings::KEY_PROVIDER => SmtpProviderMode::Gmail->value,
+            SmtpSettings::KEY_USERNAME => 'ops@gmail.com',
+            SmtpSettings::KEY_FROM_NAME => 'SEO-OPS',
+            SmtpSettings::KEY_RECIPIENT => 'ops@gmail.com',
+            'password' => '',
+        ]);
+        app(SmtpSettings::class)->forgetMemo();
+
+        $settings = app(SmtpSettings::class);
+        self::assertFalse($settings->isDeliveryReady());
+        self::assertSame(SmtpStatus::Disabled, $settings->status());
+        self::assertSame('smtp.readiness_disabled', $settings->readinessError());
+
+        $result = app(OperationalNotificationSmtpDelivery::class)->sendTestEmail();
+        self::assertFalse($result['ok']);
+        self::assertSame('smtp.readiness_disabled', $result['error_code']);
+        self::assertStringNotContainsString('SMTP is not configured', (string) $result['error']);
+    }
+
+    public function test_blank_password_on_resave_does_not_wipe_ciphertext(): void
+    {
+        $settings = app(SmtpSettings::class);
+        $settings->save([
+            SmtpSettings::KEY_ENABLED => true,
+            SmtpSettings::KEY_PROVIDER => SmtpProviderMode::Gmail->value,
+            SmtpSettings::KEY_USERNAME => 'ops@gmail.com',
+            SmtpSettings::KEY_RECIPIENT => 'ops@gmail.com',
+            'password' => 'abcd efgh ijkl mnop',
+        ]);
+        $before = $settings->decryptedPassword();
+        $settings->forgetMemo();
+
+        $settings->save([
+            SmtpSettings::KEY_ENABLED => true,
+            SmtpSettings::KEY_PROVIDER => SmtpProviderMode::Gmail->value,
+            SmtpSettings::KEY_USERNAME => 'ops@gmail.com',
+            SmtpSettings::KEY_RECIPIENT => 'ops@gmail.com',
+            'password' => '',
+        ]);
+        $settings->forgetMemo();
+
+        self::assertSame($before, app(SmtpSettings::class)->decryptedPassword());
+    }
+
+    public function test_gmail_quota_pauses_backlog_and_keeps_notification(): void
+    {
+        $this->configureSmtpReady();
+        $id = $this->seedNotification();
+
+        Mail::swap(new class
+        {
+            public function mailer(string $name): never
+            {
+                throw new \RuntimeException('Expected response code "354" but got code "550", with message "550-5.4.5 Daily user sending limit exceeded."');
+            }
+        });
+
+        $outcome = app(OperationalNotificationSmtpDelivery::class)->deliverById($id);
+        self::assertSame(OperationalNotificationSmtpDelivery::OUTCOME_SKIPPED_QUOTA, $outcome);
+        self::assertTrue(DatabaseNotification::query()->whereKey($id)->exists());
+        self::assertTrue(app(SmtpQuotaBackoff::class)->isPaused());
+
+        // Backlog must no-op while paused (no retry storm).
+        $result = app(OperationalNotificationSmtpDelivery::class)->processBacklog(50);
+        self::assertSame(0, $result['processed']);
+        self::assertSame(0, $result['failed']);
+        self::assertTrue(DatabaseNotification::query()->whereKey($id)->exists());
+
+        app(SmtpQuotaBackoff::class)->clear();
+    }
+
+    public function test_missing_enabled_key_defaults_to_enabled(): void
+    {
+        WpOption::set(SmtpSettings::OPTION_KEY, [
+            SmtpSettings::KEY_PROVIDER => SmtpProviderMode::Custom->value,
+            SmtpSettings::KEY_HOST => 'smtp.example.com',
+            SmtpSettings::KEY_PORT => 587,
+            SmtpSettings::KEY_USERNAME => 'ops@example.com',
+            SmtpSettings::KEY_PASSWORD_ENCRYPTED => \Illuminate\Support\Facades\Crypt::encryptString('secret'),
+            SmtpSettings::KEY_ENCRYPTION => 'tls',
+            SmtpSettings::KEY_FROM_EMAIL => 'ops@example.com',
+            SmtpSettings::KEY_FROM_NAME => 'SEO-OPS',
+            SmtpSettings::KEY_RECIPIENT => 'ops@example.com',
+            SmtpSettings::KEY_STATUS => SmtpStatus::Configured->value,
+        ], 'no');
+        app(SmtpSettings::class)->forgetMemo();
+
+        self::assertTrue(app(SmtpSettings::class)->isEnabled());
+        self::assertTrue(app(SmtpSettings::class)->isDeliveryReady());
     }
 
     /**

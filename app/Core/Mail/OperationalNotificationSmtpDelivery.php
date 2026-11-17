@@ -29,15 +29,22 @@ final class OperationalNotificationSmtpDelivery
 
     public const OUTCOME_FAILED = 'failed';
 
+    public const OUTCOME_SKIPPED_QUOTA = 'skipped_quota';
+
     public function __construct(
         private readonly SmtpSettings $settings,
         private readonly SmtpMailerConfigurer $mailer,
+        private readonly SmtpQuotaBackoff $quotaBackoff,
     ) {}
 
     public function deliverById(string $notificationId): string
     {
         if (! $this->settings->isDeliveryReady()) {
             return self::OUTCOME_SKIPPED_NOT_CONFIGURED;
+        }
+
+        if ($this->quotaBackoff->isPaused()) {
+            return self::OUTCOME_SKIPPED_QUOTA;
         }
 
         if (! Schema::hasTable('notifications')) {
@@ -88,9 +95,24 @@ final class OperationalNotificationSmtpDelivery
         } catch (LockTimeoutException) {
             return self::OUTCOME_SKIPPED_LOCKED;
         } catch (Throwable $e) {
+            $errorMessage = $e->getMessage();
+            if ($this->quotaBackoff->detectQuotaExceeded($errorMessage)) {
+                $this->quotaBackoff->pauseForHours(
+                    SmtpQuotaBackoff::DEFAULT_PAUSE_HOURS,
+                    'Gmail/SMTP daily sending limit exceeded',
+                );
+                Log::warning('smtp.notification_quota_paused', [
+                    'notification_id' => $notificationId,
+                    'hours' => SmtpQuotaBackoff::DEFAULT_PAUSE_HOURS,
+                    'error' => $errorMessage,
+                ]);
+
+                return self::OUTCOME_SKIPPED_QUOTA;
+            }
+
             Log::warning('smtp.notification_delivery_failed', [
                 'notification_id' => $notificationId,
-                'error' => $e->getMessage(),
+                'error' => $errorMessage,
             ]);
 
             return self::OUTCOME_FAILED;
@@ -118,6 +140,10 @@ final class OperationalNotificationSmtpDelivery
             return compact('processed', 'sent', 'failed', 'skipped');
         }
 
+        if ($this->quotaBackoff->isPaused()) {
+            return compact('processed', 'sent', 'failed', 'skipped');
+        }
+
         $limit = max(1, min(200, $limit));
 
         $ids = DatabaseNotification::query()
@@ -136,26 +162,55 @@ final class OperationalNotificationSmtpDelivery
                 self::OUTCOME_FAILED => $failed++,
                 default => $skipped++,
             };
+            // Stop the batch immediately after quota — avoid hammering Gmail.
+            if ($outcome === self::OUTCOME_SKIPPED_QUOTA || $this->quotaBackoff->isPaused()) {
+                break;
+            }
         }
 
         return compact('processed', 'sent', 'failed', 'skipped');
     }
 
+    /**
+     * @return array{ok: bool, error: ?string, error_code: ?string, recipients?: list<string>, via?: string}
+     */
     public function sendTestEmail(): array
     {
-        if (! $this->settings->isDeliveryReady()) {
-            $this->settings->markTestResult(false, 'SMTP is not configured.');
+        $blocker = $this->settings->readinessError();
+        if ($blocker !== null) {
+            $message = (string) __($blocker);
+            $this->settings->markTestResult(false, $message);
 
-            return ['ok' => false, 'error' => 'SMTP is not configured.'];
+            return ['ok' => false, 'error' => $message, 'error_code' => $blocker];
+        }
+
+        if ($this->quotaBackoff->isPaused()) {
+            $message = (string) __('smtp.transport_quota', [
+                'detail' => $this->quotaBackoff->reason() ?? 'quota pause active',
+            ]);
+            $this->settings->markTestResult(false, $message);
+
+            return ['ok' => false, 'error' => $message, 'error_code' => 'smtp.transport_quota'];
         }
 
         try {
             if (! $this->mailer->apply()) {
-                $this->settings->markTestResult(false, 'SMTP is not configured.');
+                $message = (string) __('smtp.readiness_mailer_apply_failed');
+                $this->settings->markTestResult(false, $message);
 
-                return ['ok' => false, 'error' => 'SMTP is not configured.'];
+                return ['ok' => false, 'error' => $message, 'error_code' => 'smtp.readiness_mailer_apply_failed'];
             }
 
+            $recipients = $this->settings->recipientList();
+            if ($recipients === []) {
+                $message = (string) __('smtp.readiness_missing_recipient');
+                $this->settings->markTestResult(false, $message);
+
+                return ['ok' => false, 'error' => $message, 'error_code' => 'smtp.readiness_missing_recipient'];
+            }
+
+            $from = $this->settings->fromAddress();
+            $snap = $this->settings->publicSnapshot();
             $payload = [
                 'subject' => '[SEO-OPS] SMTP Test Email',
                 'title' => 'SMTP Test Email',
@@ -164,20 +219,142 @@ final class OperationalNotificationSmtpDelivery
                 'status' => 'Test',
                 'occurred_at' => now()->toDateTimeString(),
                 'link' => url('/admin/settings/email-smtp'),
+                'from_address' => $from['address'],
+                'from_name' => $from['name'],
             ];
 
+            Log::info('smtp.test_email_attempt', [
+                'host' => $snap[SmtpSettings::KEY_HOST] ?? null,
+                'port' => $snap[SmtpSettings::KEY_PORT] ?? null,
+                'encryption' => $snap[SmtpSettings::KEY_ENCRYPTION] ?? null,
+                'username' => $snap[SmtpSettings::KEY_USERNAME] ?? null,
+                'recipient_count' => count($recipients),
+                // Never log password / app password.
+            ]);
+
             Mail::mailer(SmtpMailerConfigurer::MAILER)
-                ->to($this->settings->recipientList())
+                ->to($recipients)
                 ->send(new OperationalNotificationMail($payload));
 
             $this->settings->markTestResult(true);
 
-            return ['ok' => true, 'error' => null];
+            return [
+                'ok' => true,
+                'error' => null,
+                'error_code' => null,
+                'recipients' => $recipients,
+                'via' => sprintf(
+                    '%s:%d/%s',
+                    (string) ($snap[SmtpSettings::KEY_HOST] ?? ''),
+                    (int) ($snap[SmtpSettings::KEY_PORT] ?? 0),
+                    (string) ($snap[SmtpSettings::KEY_ENCRYPTION] ?? ''),
+                ),
+            ];
         } catch (Throwable $e) {
-            $this->settings->markTestResult(false, $e->getMessage());
+            $classified = $this->classifyTransportError($e);
+            if ($classified['code'] === 'smtp.transport_quota') {
+                $this->quotaBackoff->pauseForHours(
+                    SmtpQuotaBackoff::DEFAULT_PAUSE_HOURS,
+                    'Gmail/SMTP daily sending limit exceeded (test email)',
+                );
+            }
+            $this->settings->markTestResult(false, $classified['message']);
 
-            return ['ok' => false, 'error' => $e->getMessage()];
+            Log::warning('smtp.test_email_failed', [
+                'error_code' => $classified['code'],
+                'error' => $classified['message'],
+            ]);
+
+            return [
+                'ok' => false,
+                'error' => $classified['message'],
+                'error_code' => $classified['code'],
+            ];
         }
+    }
+
+    /**
+     * @return array{code: string, message: string}
+     */
+    private function classifyTransportError(Throwable $e): array
+    {
+        $raw = $e->getMessage();
+        // Never leak secrets if a provider echoes credentials.
+        $safe = preg_replace('/(password|pass|pwd|secret|app[_-]?password)\s*[:=]\s*\S+/i', '$1=[redacted]', $raw) ?? $raw;
+        $lower = strtolower($safe);
+
+        if ($this->quotaBackoff->detectQuotaExceeded($safe)) {
+            return [
+                'code' => 'smtp.transport_quota',
+                'message' => (string) __('smtp.transport_quota', ['detail' => $safe]),
+            ];
+        }
+
+        if (str_contains($lower, 'authentication')
+            || str_contains($lower, 'auth')
+            || str_contains($lower, '535')
+            || str_contains($lower, '534')
+            || str_contains($lower, 'username and password')
+            || str_contains($lower, 'bad credentials')
+            || str_contains($lower, 'invalid login')
+        ) {
+            return [
+                'code' => 'smtp.transport_auth',
+                'message' => (string) __('smtp.transport_auth', ['detail' => $safe]),
+            ];
+        }
+
+        if (str_contains($lower, 'certificate')
+            || str_contains($lower, 'ssl')
+            || str_contains($lower, 'tls')
+            || str_contains($lower, 'handshake')
+            || str_contains($lower, 'stream_socket')
+        ) {
+            return [
+                'code' => 'smtp.transport_tls',
+                'message' => (string) __('smtp.transport_tls', ['detail' => $safe]),
+            ];
+        }
+
+        if (str_contains($lower, 'recipient')
+            || str_contains($lower, 'rcpt')
+            || str_contains($lower, 'mailbox')
+            || str_contains($lower, '550')
+            || str_contains($lower, '551')
+            || str_contains($lower, '553')
+        ) {
+            return [
+                'code' => 'smtp.transport_recipient',
+                'message' => (string) __('smtp.transport_recipient', ['detail' => $safe]),
+            ];
+        }
+
+        if (str_contains($lower, 'timed out')
+            || str_contains($lower, 'timeout')
+            || str_contains($lower, 'connection refused')
+            || str_contains($lower, 'could not connect')
+            || str_contains($lower, 'failed to connect')
+            || str_contains($lower, 'network')
+            || str_contains($lower, 'getaddrinfo')
+            || str_contains($lower, 'name or service not known')
+            || str_contains($lower, 'operation timed out')
+            || str_contains($lower, 'connection timed out')
+        ) {
+            $port = (int) ($this->settings->publicSnapshot()[SmtpSettings::KEY_PORT] ?? 0);
+            $hint = $port === 587
+                ? (string) __('smtp.transport_network_hint_587')
+                : '';
+
+            return [
+                'code' => 'smtp.transport_network',
+                'message' => trim((string) __('smtp.transport_network', ['detail' => $safe]).' '.$hint),
+            ];
+        }
+
+        return [
+            'code' => 'smtp.transport_unknown',
+            'message' => (string) __('smtp.transport_unknown', ['detail' => $safe]),
+        ];
     }
 
     private function isOperational(DatabaseNotification $row): bool
@@ -222,6 +399,8 @@ final class OperationalNotificationSmtpDelivery
         $subjectSite = $website !== '' ? $website : 'SEO-OPS';
         $subject = sprintf('[SEO-OPS] %s — %s', $title !== '' ? $title : 'Notification', $subjectSite);
 
+        $from = $this->settings->fromAddress();
+
         return [
             'subject' => $this->plain($subject),
             'title' => $title,
@@ -230,6 +409,8 @@ final class OperationalNotificationSmtpDelivery
             'status' => ucfirst($severity),
             'occurred_at' => $this->plain($occurredAt),
             'link' => $link,
+            'from_address' => $from['address'],
+            'from_name' => $from['name'],
         ];
     }
 

@@ -15,6 +15,7 @@ use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
+use Filament\Forms\Set;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 
@@ -37,9 +38,13 @@ final class EmailSmtpSettings extends Page implements HasForms
 
     public bool $hasPassword = false;
 
+    public bool $passwordDecryptable = true;
+
     public ?string $lastTestAt = null;
 
     public ?string $lastTestError = null;
+
+    public ?string $readinessError = null;
 
     public static function getNavigationLabel(): string
     {
@@ -70,7 +75,9 @@ final class EmailSmtpSettings extends Page implements HasForms
             ->schema([
                 Forms\Components\Toggle::make(SmtpSettings::KEY_ENABLED)
                     ->label(__('smtp.enabled'))
-                    ->default(true),
+                    ->helperText(__('smtp.enabled_help'))
+                    ->default(true)
+                    ->live(),
                 Forms\Components\Radio::make(SmtpSettings::KEY_PROVIDER)
                     ->label(__('smtp.provider'))
                     ->options([
@@ -79,7 +86,7 @@ final class EmailSmtpSettings extends Page implements HasForms
                     ])
                     ->default(SmtpProviderMode::Gmail->value)
                     ->live()
-                    ->afterStateUpdated(function (?string $state, Forms\Set $set, Get $get): void {
+                    ->afterStateUpdated(function (?string $state, Set $set, Get $get): void {
                         if ($state !== SmtpProviderMode::Gmail->value) {
                             return;
                         }
@@ -98,6 +105,28 @@ final class EmailSmtpSettings extends Page implements HasForms
                         }
                     })
                     ->required(),
+                Forms\Components\Radio::make('gmail_connection')
+                    ->label(__('smtp.gmail_connection'))
+                    ->helperText(__('smtp.gmail_connection_help'))
+                    ->options([
+                        'tls_587' => __('smtp.gmail_connection_tls'),
+                        'ssl_465' => __('smtp.gmail_connection_ssl'),
+                    ])
+                    ->visible(fn (Get $get): bool => $get(SmtpSettings::KEY_PROVIDER) === SmtpProviderMode::Gmail->value)
+                    ->live()
+                    ->dehydrated(false)
+                    ->afterStateUpdated(function (?string $state, Set $set): void {
+                        if ($state === 'ssl_465') {
+                            $set(SmtpSettings::KEY_HOST, SmtpSettings::GMAIL_HOST);
+                            $set(SmtpSettings::KEY_ENCRYPTION, SmtpEncryption::Ssl->value);
+                            $set(SmtpSettings::KEY_PORT, 465);
+
+                            return;
+                        }
+                        $set(SmtpSettings::KEY_HOST, SmtpSettings::GMAIL_HOST);
+                        $set(SmtpSettings::KEY_ENCRYPTION, SmtpEncryption::Tls->value);
+                        $set(SmtpSettings::KEY_PORT, 587);
+                    }),
                 Forms\Components\TextInput::make(SmtpSettings::KEY_USERNAME)
                     ->label(fn (Get $get): string => $get(SmtpSettings::KEY_PROVIDER) === SmtpProviderMode::Gmail->value
                         ? __('smtp.gmail_address')
@@ -122,16 +151,18 @@ final class EmailSmtpSettings extends Page implements HasForms
                     ->label(__('smtp.from_name'))
                     ->default(SmtpSettings::DEFAULT_FROM_NAME),
                 Forms\Components\Section::make(__('smtp.advanced'))
-                    ->collapsed()
+                    ->collapsed(false)
                     ->schema([
                         Forms\Components\TextInput::make(SmtpSettings::KEY_HOST)
                             ->label(__('smtp.host'))
+                            // Host stays fixed for Gmail; port/encryption are editable below.
                             ->disabled(fn (Get $get): bool => $get(SmtpSettings::KEY_PROVIDER) === SmtpProviderMode::Gmail->value)
                             ->dehydrated(),
                         Forms\Components\TextInput::make(SmtpSettings::KEY_PORT)
                             ->label(__('smtp.port'))
                             ->numeric()
-                            ->disabled(fn (Get $get): bool => $get(SmtpSettings::KEY_PROVIDER) === SmtpProviderMode::Gmail->value)
+                            ->helperText(__('smtp.port_hint'))
+                            ->disabled(false)
                             ->dehydrated(),
                         Forms\Components\Select::make(SmtpSettings::KEY_ENCRYPTION)
                             ->label(__('smtp.encryption'))
@@ -140,7 +171,18 @@ final class EmailSmtpSettings extends Page implements HasForms
                                 SmtpEncryption::Tls->value => __('smtp.encryption_tls'),
                                 SmtpEncryption::Ssl->value => __('smtp.encryption_ssl'),
                             ])
-                            ->disabled(fn (Get $get): bool => $get(SmtpSettings::KEY_PROVIDER) === SmtpProviderMode::Gmail->value)
+                            ->live()
+                            ->disabled(false)
+                            ->afterStateUpdated(function (?string $state, Set $set): void {
+                                if ($state === SmtpEncryption::Ssl->value) {
+                                    $set(SmtpSettings::KEY_PORT, 465);
+                                    $set('gmail_connection', 'ssl_465');
+                                } elseif ($state === SmtpEncryption::Tls->value) {
+                                    $set(SmtpSettings::KEY_PORT, 587);
+                                    $set('gmail_connection', 'tls_587');
+                                }
+                            })
+                            ->helperText(__('smtp.encryption_port_hint'))
                             ->dehydrated(),
                         Forms\Components\TextInput::make(SmtpSettings::KEY_FROM_EMAIL)
                             ->label(__('smtp.from_email'))
@@ -185,12 +227,21 @@ final class EmailSmtpSettings extends Page implements HasForms
     ): void {
         abort_unless(static::canAccess(), 403);
 
-        // Persist current form first so test uses latest values (blank password keeps old).
-        $save = $settings->save($this->form->getState());
+        $state = $this->form->getState();
+        // If transport is already complete but delivery was left disabled (common after first save),
+        // prefer enabling when the operator explicitly requests a test — form toggle still wins if present.
+        if (! array_key_exists(SmtpSettings::KEY_ENABLED, $state)) {
+            $state[SmtpSettings::KEY_ENABLED] = true;
+        }
+
+        $save = $settings->save($state);
         if (! $save['ok']) {
             Notification::make()
                 ->title(__('smtp.save_failed'))
-                ->body(implode("\n", $save['errors']))
+                ->body(implode("\n", array_map(
+                    static fn (string $key): string => (string) __($key),
+                    $save['errors'],
+                )))
                 ->danger()
                 ->send();
 
@@ -203,21 +254,24 @@ final class EmailSmtpSettings extends Page implements HasForms
         if (! $result['ok']) {
             Notification::make()
                 ->title(__('smtp.test_failed'))
-                ->body((string) ($result['error'] ?? ''))
+                ->body((string) ($result['error'] ?? __('smtp.test_failed')))
                 ->danger()
                 ->send();
 
             return;
         }
 
-        // Kick backlog immediately after successful test — do not wait for cron.
         $backlog = $delivery->processBacklog(50);
+        $recipients = implode(', ', $result['recipients'] ?? []);
+        $via = (string) ($result['via'] ?? '');
 
         Notification::make()
             ->title(__('smtp.test_success'))
             ->body(__('smtp.test_success_body', [
                 'sent' => $backlog['sent'],
                 'failed' => $backlog['failed'],
+                'recipients' => $recipients,
+                'via' => $via,
             ]))
             ->success()
             ->send();
@@ -228,18 +282,30 @@ final class EmailSmtpSettings extends Page implements HasForms
         $snap = $settings->publicSnapshot();
         $this->status = (string) $snap[SmtpSettings::KEY_STATUS];
         $this->hasPassword = (bool) $snap['has_password'];
+        $this->passwordDecryptable = (bool) ($snap['password_decryptable'] ?? true);
         $this->lastTestAt = $snap[SmtpSettings::KEY_LAST_TEST_AT] ?? null;
         $this->lastTestError = $snap[SmtpSettings::KEY_LAST_TEST_ERROR] ?? null;
+        $readiness = $snap['readiness_error'] ?? null;
+        $this->readinessError = is_string($readiness) && $readiness !== ''
+            ? (string) __($readiness)
+            : null;
+
+        $encryption = (string) $snap[SmtpSettings::KEY_ENCRYPTION];
+        $port = (int) ($snap[SmtpSettings::KEY_PORT] ?: SmtpSettings::GMAIL_PORT);
+        $gmailConnection = ($encryption === SmtpEncryption::Ssl->value || $port === 465)
+            ? 'ssl_465'
+            : 'tls_587';
 
         $this->form->fill([
             SmtpSettings::KEY_ENABLED => $snap[SmtpSettings::KEY_ENABLED],
             SmtpSettings::KEY_PROVIDER => $snap[SmtpSettings::KEY_PROVIDER],
+            'gmail_connection' => $gmailConnection,
             SmtpSettings::KEY_USERNAME => $snap[SmtpSettings::KEY_USERNAME],
             SmtpSettings::KEY_HOST => $snap[SmtpSettings::KEY_HOST] !== ''
                 ? $snap[SmtpSettings::KEY_HOST]
                 : SmtpSettings::GMAIL_HOST,
-            SmtpSettings::KEY_PORT => $snap[SmtpSettings::KEY_PORT] ?: SmtpSettings::GMAIL_PORT,
-            SmtpSettings::KEY_ENCRYPTION => $snap[SmtpSettings::KEY_ENCRYPTION],
+            SmtpSettings::KEY_PORT => $port,
+            SmtpSettings::KEY_ENCRYPTION => $encryption,
             SmtpSettings::KEY_FROM_EMAIL => $snap[SmtpSettings::KEY_FROM_EMAIL],
             SmtpSettings::KEY_FROM_NAME => $snap[SmtpSettings::KEY_FROM_NAME],
             SmtpSettings::KEY_RECIPIENT => $snap[SmtpSettings::KEY_RECIPIENT],
