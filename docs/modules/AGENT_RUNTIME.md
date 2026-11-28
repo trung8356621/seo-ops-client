@@ -2,8 +2,10 @@
 
 > Status: Canonical for the new Agent  
 > Owner: `omnichannel-addons/agent-runtime`  
-> Last verified: 2026-09-27  
+> Last verified: 2026-11-28  
 > Legacy workspace: [AGENT_WORKSPACE.md](AGENT_WORKSPACE.md) remains historical / reference-only
+
+Structured RAG V2 is being introduced as an additive, QA-first path. See [Agent Runtime V2 — Structured RAG and Context Engineering](../architecture/AGENT_RUNTIME_STRUCTURED_RAG_V2.md). Production `/turns` still uses the flow documented below until a separately approved cutover.
 
 ## What this is
 
