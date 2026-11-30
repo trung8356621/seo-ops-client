@@ -124,6 +124,14 @@ return [
         ],
     ],
 
+    /**
+     * SEO Audit "Tạo nháp cải thiện" → AI Rewrite brief (shared Prompt #25, ≤ 5 articles/request).
+     * OFF = legacy draft behaviour (no brief state, no gate, no job).
+     */
+    'rewrite_brief' => [
+        'enabled' => (bool) env('SEO_REWRITE_BRIEF_ENABLED', false),
+    ],
+
     'content_project' => [
         /** Run item status=processing older than this (minutes) may be reclaimed. */
         'run_item_stale_minutes' => (int) env('SEO_CONTENT_PROJECT_RUN_ITEM_STALE_MINUTES', 30),
