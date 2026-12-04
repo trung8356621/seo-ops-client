@@ -1,0 +1,320 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+const api = window.agent;
+
+const ERROR_TEXT = {
+  auth_required: 'Cần đăng nhập. Với Google Antigravity: mở terminal, chạy `agy` (hoặc `agy acp --login`) và đăng nhập tài khoản Google của bạn, rồi gửi lại.',
+  quota_exhausted: 'Hết quota của tài khoản provider. Không tự chuyển sang API trả phí. Chờ quota làm mới hoặc đổi provider.',
+  offline: 'Native runtime đã dừng hoặc không chạy.',
+  unavailable: 'Native runtime chưa được cài đặt.',
+  timeout: 'Hết thời gian chờ.',
+  permission_denied: 'Không có quyền.',
+  unsupported: 'Thao tác không được hỗ trợ.',
+  busy: 'Hội thoại đang chạy.',
+};
+
+async function unwrap(promise) {
+  const res = await promise;
+  if (!res.ok) {
+    const err = new Error(res.error.message);
+    err.kind = res.error.kind;
+    if (res.error.fields) err.fields = res.error.fields;
+    throw err;
+  }
+  return res.data;
+}
+
+export default function App() {
+  const [settings, setSettings] = useState(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [seo, setSeo] = useState({ connected: false });
+  const [seoError, setSeoError] = useState(null);
+  const [providers, setProviders] = useState([]);
+  const [provider, setProvider] = useState('');
+  const [siteId, setSiteId] = useState(null);
+  const [conversations, setConversations] = useState([]);
+  const [conv, setConv] = useState(null);
+  const [live, setLive] = useState(null); // in-flight assistant turn
+  const [input, setInput] = useState('');
+  const [notice, setNotice] = useState(null);
+  const liveRef = useRef(null);
+  liveRef.current = live;
+  const convRef = useRef(null);
+  convRef.current = conv;
+
+  const refreshProviders = useCallback(async () => {
+    const list = await unwrap(api.listProviders());
+    setProviders(list);
+    setProvider((cur) => cur || (list.find((p) => p.available) || {}).id || '');
+  }, []);
+
+  useEffect(() => {
+    unwrap(api.getSettings()).then((s) => { setSettings(s); if (!s.keyConfigured) setShowSettings(true); });
+    refreshProviders().catch(() => {});
+  }, [refreshProviders]);
+
+  const connect = useCallback(async () => {
+    setSeoError(null);
+    try {
+      const state = await unwrap(api.connect());
+      setSeo(state);
+      setSiteId((cur) => cur ?? (state.sites[0] ? state.sites[0].siteId : null));
+    } catch (err) {
+      setSeo({ connected: false });
+      setSeoError(err.message);
+    }
+  }, []);
+
+  useEffect(() => { if (settings && settings.keyConfigured && !seo.connected) connect(); }, [settings]); // eslint-disable-line
+
+  const loadConversations = useCallback(async () => {
+    if (!seo.connected || !siteId || !provider) { setConversations([]); return; }
+    setConversations(await unwrap(api.listConversations(siteId, provider)));
+  }, [seo.connected, siteId, provider]);
+
+  useEffect(() => { setConv(null); loadConversations().catch((e) => setNotice(e.message)); }, [loadConversations]);
+
+  useEffect(() => api.onEvent((ev) => {
+    if (ev.type === 'provider.status') { refreshProviders().catch(() => {}); return; }
+    const current = convRef.current;
+    if (!current || ev.conversationId !== current.id) return;
+    if (ev.type === 'notice') { setNotice(ev.message); return; }
+    setLive((l) => {
+      const base = l || { text: '', tools: [], approvals: [], thinking: false, status: 'running' };
+      switch (ev.type) {
+        case 'run.started': return { ...base, status: 'running', startedAt: Date.now() };
+        case 'message.delta': return { ...base, text: base.text + ev.text, thinking: false, firstTokenAt: base.firstTokenAt || Date.now() };
+        case 'thinking': return { ...base, thinking: true };
+        case 'tool.started': return { ...base, tools: [...base.tools, { id: ev.toolCallId, title: ev.title, status: ev.status }] };
+        case 'tool.updated':
+        case 'tool.completed': return { ...base, tools: base.tools.map((t) => (t.id === ev.toolCallId ? { ...t, status: ev.status, title: ev.title || t.title } : t)) };
+        case 'tool.blocked': return { ...base, tools: [...base.tools, { id: `blocked-${base.tools.length}`, title: ev.title, status: 'blocked' }] };
+        case 'approval.required': return { ...base, approvals: [...base.approvals, ev] };
+        case 'usage.updated': return { ...base, usage: { used: ev.used, size: ev.size } };
+        case 'run.completed': return { ...base, status: 'completed' };
+        case 'run.cancelled': return { ...base, status: 'cancelled' };
+        case 'run.failed': return { ...base, status: 'failed', error: ev.error };
+        default: return base;
+      }
+    });
+  }), [refreshProviders]);
+
+  const openConversation = async (id) => {
+    setLive(null);
+    setConv(await unwrap(api.getConversation(siteId, provider, id)));
+  };
+
+  const newConversation = async () => {
+    setLive(null);
+    const c = await unwrap(api.createConversation(siteId, provider));
+    setConv(c);
+    loadConversations();
+  };
+
+  const send = async () => {
+    const text = input.trim();
+    if (!text || !conv || (live && live.status === 'running')) return;
+    setInput('');
+    setNotice(null);
+    setConv((c) => ({ ...c, messages: [...c.messages, { role: 'user', text }] }));
+    setLive({ text: '', tools: [], approvals: [], thinking: false, status: 'running', startedAt: Date.now() });
+    const res = await api.send({ siteId, provider, conversationId: conv.id, text });
+    const refreshed = await unwrap(api.getConversation(siteId, provider, conv.id));
+    setConv(refreshed);
+    setLive(null);
+    if (!res.ok) setNotice(ERROR_TEXT[res.error.kind] || res.error.message);
+    else if (res.data.error) setNotice(ERROR_TEXT[res.data.error.kind] || res.data.error.message);
+    loadConversations();
+  };
+
+  const cancel = () => { if (conv) api.cancel(conv.id); };
+
+  const resolveApproval = async (approval, allow) => {
+    await api.resolvePermission(provider, approval.requestKey, allow);
+    setLive((l) => (l ? { ...l, approvals: l.approvals.filter((a) => a.requestKey !== approval.requestKey) } : l));
+  };
+
+  const providerInfo = providers.find((p) => p.id === provider);
+  const site = useMemo(() => (seo.sites || []).find((s) => s.siteId === siteId), [seo, siteId]);
+  const running = live && live.status === 'running';
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">SEO-OPS Desktop Agent</div>
+
+        <section>
+          <div className="label">SEO-OPS</div>
+          <div className={`status ${seo.connected ? 'ok' : 'off'}`}>
+            {seo.connected ? `Đã kết nối · ${seo.connection.name}` : 'Chưa kết nối'}
+          </div>
+          {seoError && <div className="error small">{seoError}</div>}
+          <div className="row">
+            <button onClick={connect} disabled={!settings || !settings.keyConfigured}>Kết nối lại</button>
+            <button onClick={() => setShowSettings(true)}>Cài đặt</button>
+          </div>
+        </section>
+
+        <section>
+          <div className="label">Website</div>
+          <select value={siteId ?? ''} onChange={(e) => setSiteId(Number(e.target.value) || null)} disabled={!seo.connected}>
+            {(seo.sites || []).map((s) => <option key={s.siteId} value={s.siteId}>{s.domain} (#{s.siteId})</option>)}
+          </select>
+        </section>
+
+        <section>
+          <div className="label">AI Provider</div>
+          <select value={provider} onChange={(e) => setProvider(e.target.value)}>
+            {providers.filter((p) => p.available).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+          {providers.length > 0 && !providers.some((p) => p.available) && (
+            <div className="error small">Chưa cài native runtime. Cài Antigravity CLI (agy) rồi mở lại.</div>
+          )}
+          {providerInfo && (
+            <div className="small muted">
+              {providerInfo.version ? `Phiên bản: ${providerInfo.version}` : ''}
+              <br />Runtime: {providerInfo.running ? 'đang chạy' : 'chưa chạy'}
+              <br />Nguồn quota: {providerInfo.billing}
+            </div>
+          )}
+        </section>
+
+        <section className="grow">
+          <div className="label row between">
+            <span>Hội thoại</span>
+            <button onClick={newConversation} disabled={!seo.connected || !siteId || !provider}>+ Mới</button>
+          </div>
+          <ul className="convs">
+            {conversations.map((c) => (
+              <li key={c.id} className={conv && conv.id === c.id ? 'active' : ''} onClick={() => openConversation(c.id)}>
+                {c.title}
+              </li>
+            ))}
+          </ul>
+        </section>
+      </aside>
+
+      <main className="chat">
+        <header className="chat-head">
+          <div>{conv ? conv.title : 'Chọn hoặc tạo hội thoại'}</div>
+          <div className="small muted">{site ? `${site.domain} · ` : ''}{providerInfo ? providerInfo.label : ''}</div>
+        </header>
+
+        <div className="messages">
+          {conv && conv.messages.map((m, i) => <Message key={i} m={m} />)}
+          {live && <LiveTurn live={live} onApprove={resolveApproval} />}
+          {notice && <div className="notice">{notice}</div>}
+        </div>
+
+        <footer className="composer">
+          <textarea
+            value={input}
+            placeholder={conv ? 'Hỏi về website này…' : 'Tạo hội thoại để bắt đầu'}
+            disabled={!conv}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+          />
+          {running
+            ? <button className="danger" onClick={cancel}>Dừng</button>
+            : <button className="primary" onClick={send} disabled={!conv || !input.trim()}>Gửi</button>}
+        </footer>
+      </main>
+
+      {showSettings && settings && (
+        <Settings
+          settings={settings}
+          onClose={() => setShowSettings(false)}
+          onSaved={async (s) => { setSettings(s); setShowSettings(false); await connect(); await refreshProviders(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Message({ m }) {
+  return (
+    <div className={`msg ${m.role}`}>
+      <div className="bubble">{m.text || (m.role === 'assistant' ? '(không có nội dung)' : '')}</div>
+      {m.role === 'assistant' && (
+        <div className="meta">
+          {m.outcome && m.outcome !== 'completed' && <span className={`tag ${m.outcome}`}>{m.outcome}</span>}
+          {m.error && <span className="tag failed">{ERROR_TEXT[m.error.kind] || m.error.message}</span>}
+          {m.metrics && (
+            <span>
+              {m.metrics.ttftMs != null ? `TTFT ${(m.metrics.ttftMs / 1000).toFixed(1)}s · ` : ''}
+              Tổng {(m.metrics.totalMs / 1000).toFixed(1)}s · {m.metrics.toolCalls} tool
+              {m.metrics.blocked && m.metrics.blocked.length ? ` · chặn ${m.metrics.blocked.length}` : ''}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LiveTurn({ live, onApprove }) {
+  return (
+    <div className="msg assistant live">
+      {live.tools.length > 0 && (
+        <div className="tools">
+          {live.tools.map((t) => <span key={t.id} className={`tool ${t.status}`}>{t.title} · {t.status}</span>)}
+        </div>
+      )}
+      {live.approvals.map((a) => (
+        <div key={a.requestKey} className="approval">
+          Agent muốn gọi <b>{a.tool || a.title}</b>
+          <button className="primary" onClick={() => onApprove(a, true)}>Cho phép</button>
+          <button onClick={() => onApprove(a, false)}>Từ chối</button>
+        </div>
+      ))}
+      <div className="bubble">{live.text || (live.thinking ? 'Đang phân tích…' : 'Đang xử lý…')}</div>
+      {live.error && <div className="error small">{ERROR_TEXT[live.error.kind] || live.error.message}</div>}
+    </div>
+  );
+}
+
+function Settings({ settings, onClose, onSaved }) {
+  const [form, setForm] = useState({ ...settings, key: '' });
+  const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const set = (name, value) => {
+    setForm({ ...form, [name]: value });
+    if (fieldErrors[name]) setFieldErrors({ ...fieldErrors, [name]: undefined });
+  };
+  const save = async () => {
+    setError(null);
+    setFieldErrors({});
+    const patch = { baseUrl: form.baseUrl, agyPath: form.agyPath, sandbox: form.sandbox, autoAllowSeoTools: form.autoAllowSeoTools };
+    if (form.key.trim()) patch.key = form.key;
+    try {
+      onSaved(await unwrap(api.saveSettings(patch)));
+    } catch (e) {
+      // Entered values stay in the form; only the messages change.
+      if (e.fields) { setFieldErrors(e.fields); if (e.fields.form) setError(e.fields.form); } else setError(e.message);
+    }
+  };
+  const fieldError = (name) => fieldErrors[name] ? <span className="field-error" role="alert">{fieldErrors[name]}</span> : null;
+  return (
+    <div className="modal-backdrop">
+      <div className="modal">
+        <h3>Cài đặt</h3>
+        <label>SEO-OPS URL<input value={form.baseUrl} aria-invalid={!!fieldErrors.baseUrl} onChange={(e) => set('baseUrl', e.target.value)} />{fieldError('baseUrl')}</label>
+        <label>
+          Connection key (External Agent, chỉ đọc)
+          <input type="password" autoComplete="off" value={form.key} aria-invalid={!!fieldErrors.key} placeholder={settings.keyConfigured ? 'Đã lưu — để trống nếu không đổi' : 'ext_agent_xxxxxxxx_… (chỉ dán chuỗi key)'} onChange={(e) => set('key', e.target.value)} />
+          {fieldError('key')}
+        </label>
+        <label>Đường dẫn agy (để trống để tự tìm)<input value={form.agyPath} aria-invalid={!!fieldErrors.agyPath} onChange={(e) => set('agyPath', e.target.value)} />{fieldError('agyPath')}</label>
+        <label className="check"><input type="checkbox" checked={form.sandbox} onChange={(e) => set('sandbox', e.target.checked)} /> Bật sandbox của runtime (--sandbox)</label>
+        {fieldError('sandbox')}
+        <label className="check"><input type="checkbox" checked={form.autoAllowSeoTools} onChange={(e) => set('autoAllowSeoTools', e.target.checked)} /> Tự cho phép tool SEO-OPS chỉ đọc (seo.*). Mọi thao tác khác luôn bị chặn.</label>
+        {fieldError('autoAllowSeoTools')}
+        {error && <div className="error small">{error}</div>}
+        <div className="row end">
+          <button onClick={onClose}>Đóng</button>
+          <button className="primary" onClick={save}>Lưu</button>
+        </div>
+      </div>
+    </div>
+  );
+}
