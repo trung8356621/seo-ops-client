@@ -51,3 +51,10 @@ select, input, textarea { font: inherit; width: 100%; padding: 6px 8px; border: 
 
 .field-error { display: block; margin-top: 4px; color: #b42318; font-size: 12px; line-height: 1.4; font-weight: normal; }
 input[aria-invalid='true'] { border-color: #b42318; outline-color: #b42318; }
+
+/* Provider availability list */
+.providers { list-style: none; margin: 6px 0; padding: 0; }
+.providers li { padding: 4px 0; border-bottom: 1px solid #eef0f4; }
+.providers li button { margin-top: 4px; }
+.tag.ok { background: #e3f6e8; color: #1d6b34; }
+.tag.off { background: #f4f0e6; color: #7a5a12; }

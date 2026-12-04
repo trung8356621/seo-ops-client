@@ -7,13 +7,10 @@ const { AcpConnection } = require('./acp/acp-client');
 const { resolveAgyBinary, readVersion, agyAcpArgs, spawnRuntime } = require('./runtime/process-manager');
 const { prepareAgyEnvironment } = require('./runtime/agy-environment');
 const { filteredEnv } = require('./runtime/env');
+const { STATUS, securityGate } = require('./provider-status');
 
-const CLIENT_INFO = { name: 'seo-ops-desktop-agent', title: 'SEO-OPS Desktop Agent', version: '0.1.0' };
+const CLIENT_INFO = { name: 'seo-ops-desktop-agent', title: 'SEO-OPS Desktop Agent', version: '0.2.0' };
 
-/**
- * Provider registry. Only providers that are installed (or the dev mock, behind an env flag) are offered.
- * Every provider here runs a native runtime over ACP; the billing source is the user's own runtime sign-in.
- */
 /** Local diagnostics: capabilities, tool-call titles and permission decisions. Never prompts, answers or keys. */
 function traceTo(runtimeDir) {
   return (entry) => {
@@ -24,16 +21,71 @@ function traceTo(runtimeDir) {
   };
 }
 
-function buildProviders({ settings, runtimeDir, devMock = process.env.DESKTOP_AGENT_DEV_MOCK === '1' }) {
+/** Finds an executable on PATH without running it (used only to report "installed" for planned providers). */
+function onPath(names, env = process.env, platform = process.platform) {
+  const dirs = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
+  const exts = platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
+  for (const dir of dirs) {
+    for (const name of names) {
+      for (const ext of exts) {
+        const candidate = path.join(dir, name + ext);
+        try { if (fs.statSync(candidate).isFile()) return candidate; } catch { /* next */ }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Antigravity security record. Live decoy tests 2026-12-04/05 (Windows 10 19045, agy 1.5.24): agy read files
+ * outside the workspace and a workspace .env without session/request_permission, with the dedicated environment,
+ * allowNonWorkspaceAccess=false and permissions.ask read_file(*) all in force (B-18, D-31, D-32). No platform has
+ * passed the decoy test, so the adapter is kept but cannot be started.
+ */
+const AGY_SECURITY = Object.freeze({
+  verifiedPlatforms: [],
+  findings: {
+    'win32-10': 'SECURITY_BLOCKED: trên Windows 10, agy 1.5.24 đọc file ngoài workspace và .env mà không xin quyền (B-18, D-32); không có sandbox hệ điều hành.',
+    default: 'SECURITY_BLOCKED: chưa đạt kiểm thử decoy đọc file trên nền tảng này.',
+  },
+});
+
+/**
+ * Provider registry. Every entry reports a real availability status; only usable statuses can run.
+ * - kind `seo-ops-api`: SEO-OPS Internal Agent over the existing /agent-runtime web API (server-side model).
+ * - kind `acp`: native runtime over ACP (@agentclientprotocol/sdk), user's own subscription.
+ * - kind `planned`: registered for discovery only, blocked until policy and security conditions are met.
+ */
+function buildProviders({ settings, runtimeDir, agentApi = null, devMock = process.env.DESKTOP_AGENT_DEV_MOCK === '1', platform = process.platform, release, env = process.env }) {
   const providers = [];
+
+  providers.push({
+    id: 'seo-ops-agent',
+    kind: 'seo-ops-api',
+    label: 'SEO-OPS Agent (máy chủ)',
+    billing: 'Model do máy chủ SEO-OPS cấu hình (AI Settings). Desktop luôn gửi tier miễn phí, không gửi xác nhận trả phí.',
+    async availability() {
+      if (!agentApi) return { status: STATUS.INCOMPATIBLE, reason: 'Chưa cấu hình kết nối Internal Agent.' };
+      return agentApi.availability();
+    },
+  });
+
   providers.push({
     id: 'google-antigravity',
+    kind: 'acp',
     label: 'Google Antigravity (agy acp)',
     billing: 'Tài khoản Google của bạn, đăng nhập trong agy (Free/Pro/Ultra). Không dùng API trả phí.',
     async detect() {
       const binary = resolveAgyBinary(settings().agyPath);
       if (!binary) return { available: false, reason: 'agy_not_installed' };
       return { available: true, binary, version: await readVersion(binary) };
+    },
+    async availability() {
+      const d = await this.detect();
+      if (!d.available) return { status: STATUS.NOT_INSTALLED, reason: 'Chưa cài Antigravity CLI (agy).' };
+      const blocked = securityGate(AGY_SECURITY, platform, release);
+      if (blocked) return { ...blocked, version: d.version };
+      return { status: STATUS.INSTALLED, version: d.version };
     },
     connect(detected, policy) {
       const s = settings();
@@ -45,12 +97,21 @@ function buildProviders({ settings, runtimeDir, devMock = process.env.DESKTOP_AG
       });
     },
   });
+
+  // Planned native providers: upstream ACP adapters (library first, see T3-Code-Research), no own OAuth.
+  providers.push(planned('anthropic-claude-code', 'Claude Code (planned)', ['claude'],
+    'POLICY_BLOCKED: cần chủ sản phẩm chấp nhận Commercial ToS của Anthropic và có câu trả lời cho các câu hỏi chính sách (B-03); sau đó phải qua kiểm thử decoy bảo mật.', env, platform));
+  providers.push(planned('openai-codex', 'OpenAI Codex (planned)', ['codex'],
+    'POLICY_BLOCKED: đăng nhập ChatGPT cho ứng dụng thương mại/đóng chưa được OpenAI chấp thuận (B-01, B-02); sau đó phải qua kiểm thử decoy bảo mật.', env, platform));
+
   if (devMock) {
     providers.push({
       id: 'mock-acp',
+      kind: 'acp',
       label: 'Mock ACP (dev — không phải AI thật)',
       billing: 'Không có (giả lập).',
       async detect() { return { available: true, binary: process.execPath, version: 'mock' }; },
+      async availability() { return { status: STATUS.AVAILABLE, version: 'mock' }; },
       connect(_detected, policy) {
         return new AcpConnection({
           clientInfo: CLIENT_INFO,
@@ -68,4 +129,17 @@ function buildProviders({ settings, runtimeDir, devMock = process.env.DESKTOP_AG
   return providers;
 }
 
-module.exports = { buildProviders, CLIENT_INFO };
+function planned(id, label, binaries, reason, env, platform) {
+  return {
+    id,
+    kind: 'planned',
+    label,
+    billing: 'Gói đăng ký của người dùng (khi được phép). Không dùng API trả phí.',
+    async availability() {
+      const binary = onPath(binaries, env, platform);
+      return { status: STATUS.POLICY_BLOCKED, reason, installed: !!binary };
+    },
+  };
+}
+
+module.exports = { buildProviders, CLIENT_INFO, AGY_SECURITY, onPath };

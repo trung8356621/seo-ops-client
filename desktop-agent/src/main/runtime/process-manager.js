@@ -27,10 +27,14 @@ function resolveAgyBinary(configuredPath, { env = process.env, platform = proces
 
 function readVersion(binary, timeoutMs = 15000) {
   return new Promise((resolve) => {
-    execFile(binary, ['--version'], { timeout: timeoutMs, windowsHide: true, env: filteredEnv() }, (err, stdout) => {
-      if (err) return resolve(null);
-      resolve(String(stdout).trim().split(/\r?\n/)[0] || null);
-    });
+    try {
+      execFile(binary, ['--version'], { timeout: timeoutMs, windowsHide: true, env: filteredEnv() }, (err, stdout) => {
+        if (err) return resolve(null);
+        resolve(String(stdout).trim().split(/\r?\n/)[0] || null);
+      });
+    } catch {
+      resolve(null); // e.g. spawn EINVAL for .cmd/.bat on Windows (no shell is ever used)
+    }
   });
 }
 

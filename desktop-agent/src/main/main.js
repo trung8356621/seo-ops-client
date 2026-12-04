@@ -7,6 +7,8 @@ const { validateSettingsPatch } = require('./store/settings-validation');
 const { ConversationStore } = require('./store/conversation-store');
 const { SessionService } = require('./session-service');
 const { buildProviders } = require('./providers');
+const { AgentApiClient } = require('./seoops/agent-api-client');
+const webSession = require('./seoops/web-session');
 
 const RENDERER_INDEX = path.join(__dirname, '..', '..', 'dist', 'renderer', 'index.html');
 let win = null;
@@ -60,10 +62,13 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   const userData = app.getPath('userData');
   const settingsStore = new SettingsStore(userData, safeStorage);
+  const baseUrl = () => settingsStore.get().baseUrl;
+  const agentApi = new AgentApiClient({ baseUrl, fetchImpl: webSession.sessionFetch, csrfToken: webSession.csrfTokenFor(baseUrl) });
   service = new SessionService({
+    agentApi,
     settingsStore,
     conversations: new ConversationStore(path.join(userData, 'history')),
-    providers: buildProviders({ settings: () => settingsStore.get(), runtimeDir: path.join(userData, 'runtime') }),
+    providers: buildProviders({ settings: () => settingsStore.get(), runtimeDir: path.join(userData, 'runtime'), agentApi }),
     workspaceRoot: path.join(userData, 'workspaces'),
     emit: (event) => { if (win && !win.isDestroyed()) win.webContents.send('agent:event', event); },
   });
@@ -89,6 +94,15 @@ app.whenReady().then(() => {
   }));
   handle('chat:cancel', (conversationId) => service.cancel(str(conversationId, 64)));
   handle('perm:resolve', (provider, requestKey, allow) => service.resolvePermission(str(provider, 64), str(requestKey, 64), allow === true));
+  handle('seoapi:login', async () => {
+    const signedIn = await webSession.login({
+      baseUrl: baseUrl(),
+      parent: win,
+      isSignedIn: async () => (await agentApi.availability()).status === 'available',
+    });
+    return { signedIn };
+  });
+  handle('seoapi:logout', async () => { await webSession.logout(baseUrl()); return { signedIn: false }; });
   handle('open:seoops', (relPath) => {
     const base = new URL(settingsStore.get().baseUrl);
     const target = new URL(str(relPath, 500), base);

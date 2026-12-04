@@ -33,8 +33,9 @@ function service(fetchImpl) {
   const settingsStore = { get: () => settings, getKey: () => 'secret-key' };
   const events = [];
   const providers = [{
-    id: 'mock-acp', label: 'Mock', billing: 'none',
+    id: 'mock-acp', kind: 'acp', label: 'Mock', billing: 'none',
     detect: async () => ({ available: true, version: 'mock' }),
+    availability: async () => ({ status: 'available', version: 'mock' }),
     connect: (_d, policy) => new AcpConnection({ clientInfo: { name: 't', version: '0' }, policy, spawn: () => spawn(process.execPath, [MOCK], { stdio: ['pipe', 'pipe', 'pipe'] }) }),
   }];
   const svc = new SessionService({ settingsStore, conversations: new ConversationStore(path.join(dir, 'h')), providers, workspaceRoot: path.join(dir, 'w'), emit: (e) => events.push(e), fetchImpl });

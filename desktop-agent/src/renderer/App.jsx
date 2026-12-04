@@ -2,8 +2,24 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 const api = window.agent;
 
+const STATUS_TEXT = {
+  available: 'Khả dụng',
+  installed: 'Đã cài đặt',
+  not_installed: 'Chưa cài đặt',
+  auth_required: 'Chưa đăng nhập',
+  incompatible: 'Không tương thích',
+  security_blocked: 'Bị chặn (bảo mật)',
+  policy_blocked: 'Bị chặn (chính sách)',
+};
+
 const ERROR_TEXT = {
-  auth_required: 'Cần đăng nhập. Với Google Antigravity: mở terminal, chạy `agy` (hoặc `agy acp --login`) và đăng nhập tài khoản Google của bạn, rồi gửi lại.',
+  auth_required: 'Cần đăng nhập. SEO-OPS Agent: bấm "Đăng nhập SEO-OPS". Native runtime: đăng nhập trong runtime của provider rồi gửi lại.',
+  security_blocked: 'Provider bị chặn vì chưa đạt điều kiện bảo mật.',
+  policy_blocked: 'Provider bị chặn vì chưa đạt điều kiện chính sách.',
+  not_installed: 'Provider chưa được cài đặt.',
+  incompatible: 'Provider không tương thích với phiên bản SEO-OPS / máy này.',
+  rejected: 'SEO-OPS từ chối yêu cầu.',
+  rate_limited: 'SEO-OPS đang giới hạn tần suất. Thử lại sau.',
   quota_exhausted: 'Hết quota của tài khoản provider. Không tự chuyển sang API trả phí. Chờ quota làm mới hoặc đổi provider.',
   offline: 'Native runtime đã dừng hoặc không chạy.',
   unavailable: 'Native runtime chưa được cài đặt.',
@@ -45,7 +61,7 @@ export default function App() {
   const refreshProviders = useCallback(async () => {
     const list = await unwrap(api.listProviders());
     setProviders(list);
-    setProvider((cur) => cur || (list.find((p) => p.available) || {}).id || '');
+    setProvider((cur) => (cur && list.some((p) => p.id === cur && p.usable) ? cur : (list.find((p) => p.usable) || {}).id || ''));
   }, []);
 
   useEffect(() => {
@@ -91,6 +107,7 @@ export default function App() {
         case 'tool.blocked': return { ...base, tools: [...base.tools, { id: `blocked-${base.tools.length}`, title: ev.title, status: 'blocked' }] };
         case 'approval.required': return { ...base, approvals: [...base.approvals, ev] };
         case 'usage.updated': return { ...base, usage: { used: ev.used, size: ev.size } };
+        case 'agent.status': return { ...base, thinking: true, serverStatus: { runStatus: ev.runStatus, model: ev.model, attempts: ev.attempts } };
         case 'run.completed': return { ...base, status: 'completed' };
         case 'run.cancelled': return { ...base, status: 'cancelled' };
         case 'run.failed': return { ...base, status: 'failed', error: ev.error };
@@ -129,6 +146,20 @@ export default function App() {
 
   const cancel = () => { if (conv) api.cancel(conv.id); };
 
+  const seoApiLogin = async () => {
+    setNotice(null);
+    try {
+      const r = await unwrap(api.seoApiLogin());
+      if (!r.signedIn) setNotice('Chưa đăng nhập SEO-OPS.');
+    } catch (e) { setNotice(e.message); }
+    await refreshProviders();
+  };
+
+  const seoApiLogout = async () => {
+    await unwrap(api.seoApiLogout()).catch(() => {});
+    await refreshProviders();
+  };
+
   const resolveApproval = async (approval, allow) => {
     await api.resolvePermission(provider, approval.requestKey, allow);
     setLive((l) => (l ? { ...l, approvals: l.approvals.filter((a) => a.requestKey !== approval.requestKey) } : l));
@@ -165,16 +196,26 @@ export default function App() {
         <section>
           <div className="label">AI Provider</div>
           <select value={provider} onChange={(e) => setProvider(e.target.value)}>
-            {providers.filter((p) => p.available).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            {provider === '' && <option value="">— Chưa có provider khả dụng —</option>}
+            {providers.map((p) => (
+              <option key={p.id} value={p.id} disabled={!p.usable}>{p.label} · {STATUS_TEXT[p.status] || p.status}</option>
+            ))}
           </select>
-          {providers.length > 0 && !providers.some((p) => p.available) && (
-            <div className="error small">Chưa cài native runtime. Cài Antigravity CLI (agy) rồi mở lại.</div>
-          )}
-          {providerInfo && (
+          <ul className="providers small">
+            {providers.map((p) => (
+              <li key={p.id} className={`provider ${p.status}`} title={p.reason || ''}>
+                <span className={`tag ${p.usable ? 'ok' : 'off'}`}>{STATUS_TEXT[p.status] || p.status}</span> {p.label}
+                {!p.usable && p.reason && <div className="muted">{p.reason}</div>}
+                {p.id === 'seo-ops-agent' && p.status === 'auth_required' && <button onClick={seoApiLogin}>Đăng nhập SEO-OPS</button>}
+                {p.id === 'seo-ops-agent' && p.status === 'available' && <button onClick={seoApiLogout}>Đăng xuất</button>}
+              </li>
+            ))}
+          </ul>
+          {providerInfo && providerInfo.usable && (
             <div className="small muted">
               {providerInfo.version ? `Phiên bản: ${providerInfo.version}` : ''}
-              <br />Runtime: {providerInfo.running ? 'đang chạy' : 'chưa chạy'}
-              <br />Nguồn quota: {providerInfo.billing}
+              {providerInfo.kind === 'acp' && <><br />Runtime: {providerInfo.running ? 'đang chạy' : 'chưa chạy'}</>}
+              <br />Nguồn model/quota: {providerInfo.billing}
             </div>
           )}
         </section>
@@ -267,6 +308,11 @@ function LiveTurn({ live, onApprove }) {
           <button onClick={() => onApprove(a, false)}>Từ chối</button>
         </div>
       ))}
+      {live.serverStatus && (
+        <div className="small muted">
+          SEO-OPS: {live.serverStatus.runStatus || 'processing'}{live.serverStatus.model ? ` · ${live.serverStatus.model}` : ''}
+        </div>
+      )}
       <div className="bubble">{live.text || (live.thinking ? 'Đang phân tích…' : 'Đang xử lý…')}</div>
       {live.error && <div className="error small">{ERROR_TEXT[live.error.kind] || live.error.message}</div>}
     </div>

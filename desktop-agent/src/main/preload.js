@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('agent', {
   cancel: (conversationId) => call('chat:cancel', conversationId),
   resolvePermission: (provider, requestKey, allow) => call('perm:resolve', provider, requestKey, allow),
   openSeoOps: (relPath) => call('open:seoops', relPath),
+  seoApiLogin: () => call('seoapi:login'),
+  seoApiLogout: () => call('seoapi:logout'),
   onEvent: (cb) => {
     const listener = (_e, event) => cb(event);
     ipcRenderer.on('agent:event', listener);

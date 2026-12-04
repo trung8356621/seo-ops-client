@@ -5,19 +5,22 @@ const path = require('node:path');
 const { SeoOpsMcpClient } = require('./seoops/mcp-client');
 const { syncSkills } = require('./seoops/skill-sync');
 const { profileIdFor } = require('./store/conversation-store');
+const { STATUS, isUsable } = require('./provider-status');
+const { renderAgentResponse, newUlid } = require('./seoops/agent-api-client');
 
 /**
  * Orchestrates Desktop conversations: SEO-OPS connection, site scope, native runtime lifecycle,
  * provider sessions and local history. Electron-free so it can be tested with a mock ACP agent.
  */
 class SessionService {
-  constructor({ settingsStore, conversations, providers, workspaceRoot, emit, fetchImpl = globalThis.fetch }) {
+  constructor({ settingsStore, conversations, providers, workspaceRoot, emit, fetchImpl = globalThis.fetch, agentApi = null }) {
     this.settingsStore = settingsStore;
     this.conversations = conversations;
     this.providers = providers;
     this.workspaceRoot = workspaceRoot;
     this.emit = emit;
     this.fetch = fetchImpl;
+    this.agentApi = agentApi;     // AgentApiClient for the `seo-ops-api` provider (web session), or null
     this.seo = null;              // { client, profileId, connection, sites }
     this.runtimes = new Map();    // providerId -> { conn, detected }
     this.sessionToConv = new Map();
@@ -66,11 +69,12 @@ class SessionService {
   async listProviders() {
     const out = [];
     for (const p of this.providers) {
-      const d = await p.detect();
+      const a = await this.availabilityOf(p);
       const rt = this.runtimes.get(p.id);
       out.push({
-        id: p.id, label: p.label, billing: p.billing,
-        available: d.available, reason: d.reason || null, version: d.version || null,
+        id: p.id, kind: p.kind, label: p.label, billing: p.billing,
+        status: a.status, usable: isUsable(a.status), available: isUsable(a.status),
+        reason: a.reason || null, version: a.version || null, installed: a.installed ?? null,
         running: !!(rt && rt.conn.running),
         info: rt && rt.conn.info ? rt.conn.info : null,
       });
@@ -78,13 +82,37 @@ class SessionService {
     return out;
   }
 
+  async availabilityOf(p) {
+    try {
+      return await p.availability();
+    } catch (err) {
+      return { status: STATUS.INCOMPATIBLE, reason: err.message };
+    }
+  }
+
+  provider(providerId) {
+    const p = this.providers.find((x) => x.id === providerId);
+    if (!p) throw tagged('unsupported', 'Provider không tồn tại.');
+    return p;
+  }
+
+  /** Refuses every provider whose availability is not usable (security, policy, sign-in, install). */
+  async assertUsable(p) {
+    const a = await this.availabilityOf(p);
+    if (!isUsable(a.status)) {
+      throw tagged(a.status, a.reason || `Provider không khả dụng (${a.status}).`);
+    }
+    return a;
+  }
+
   async runtime(providerId) {
     const existing = this.runtimes.get(providerId);
     if (existing && existing.conn.running) return existing.conn;
-    const p = this.providers.find((x) => x.id === providerId);
-    if (!p) throw tagged('unsupported', 'Provider không tồn tại.');
+    const p = this.provider(providerId);
+    if (p.kind !== 'acp') throw tagged('unsupported', 'Provider này không chạy native runtime.');
+    await this.assertUsable(p);
     const detected = await p.detect();
-    if (!detected.available) throw tagged('unavailable', 'Native runtime chưa được cài đặt.');
+    if (!detected.available) throw tagged('not_installed', 'Native runtime chưa được cài đặt.');
     const conn = p.connect(detected, () => ({ autoAllowSeoTools: this.settingsStore.get().autoAllowSeoTools }));
     conn.on('session-event', (sessionId, event) => this.onSessionEvent(sessionId, event));
     conn.on('exit', () => {
@@ -132,6 +160,7 @@ class SessionService {
     if (!conv) throw tagged('unsupported', 'Hội thoại không tồn tại trong phạm vi này.');
     if (this.activeTurns.has(conv.id)) throw tagged('busy', 'Hội thoại đang chạy.');
 
+    const p = this.provider(provider);
     const turn = { convId: conv.id, siteId, provider, startedAt: Date.now(), firstTokenAt: null, text: '', tools: [], blocked: [], usage: null, sessionId: null };
     this.activeTurns.set(conv.id, turn);
     conv.messages.push({ role: 'user', text: prompt, at: new Date().toISOString() });
@@ -141,23 +170,18 @@ class SessionService {
     let outcome = 'completed';
     let error = null;
     try {
-      const conn = await this.runtime(provider);
-      const cwd = this.workspaceDir(siteId, provider);
-      fs.mkdirSync(cwd, { recursive: true });
-      await syncSkills({ discoveryUrl: this.seo.client.discoveryUrl, workspaceDir: cwd, fetchImpl: this.fetch })
-        .catch((err) => this.emit({ type: 'notice', conversationId: conv.id, level: 'warning', message: `Không đồng bộ được skill package: ${err.message}` }));
-      const mcpServers = [this.seo.client.mcpServerEntry(siteId)];
-      turn.sessionId = await this.ensureSession(conn, conv, { cwd, mcpServers });
-      if (turn.cancelRequested) {
-        outcome = 'cancelled';
-      } else {
-        const stop = await conn.prompt(turn.sessionId, prompt);
-        outcome = stop === 'cancelled' || turn.cancelRequested ? 'cancelled' : 'completed';
-      }
+      outcome = p.kind === 'seo-ops-api'
+        ? await this.sendViaAgentApi(p, conv, turn, prompt)
+        : await this.sendViaAcp(conv, turn, prompt);
     } catch (err) {
-      outcome = 'failed';
-      error = { kind: err.kind || 'provider_error', message: err.message };
-      if (!turn.failedEmitted) this.emit({ type: 'run.failed', conversationId: conv.id, error });
+      if (err.kind === 'cancelled' || turn.cancelRequested) {
+        outcome = 'cancelled';
+        this.emit({ type: 'run.cancelled', conversationId: conv.id });
+      } else {
+        outcome = 'failed';
+        error = { kind: err.kind || 'provider_error', message: err.message };
+        if (!turn.failedEmitted) this.emit({ type: 'run.failed', conversationId: conv.id, error });
+      }
     } finally {
       this.activeTurns.delete(conv.id);
     }
@@ -178,10 +202,25 @@ class SessionService {
         tools: turn.tools,
         blocked: turn.blocked,
         usage: turn.usage,
+        ...(turn.execution ? { execution: turn.execution } : {}),
       },
     });
     this.conversations.save(fresh);
     return { outcome, error };
+  }
+
+  /** Native runtime turn over ACP (provider must be usable: installed and past its security/policy gate). */
+  async sendViaAcp(conv, turn, prompt) {
+    const conn = await this.runtime(turn.provider);
+    const cwd = this.workspaceDir(turn.siteId, turn.provider);
+    fs.mkdirSync(cwd, { recursive: true });
+    await syncSkills({ discoveryUrl: this.seo.client.discoveryUrl, workspaceDir: cwd, fetchImpl: this.fetch })
+      .catch((err) => this.emit({ type: 'notice', conversationId: conv.id, level: 'warning', message: `Không đồng bộ được skill package: ${err.message}` }));
+    const mcpServers = [this.seo.client.mcpServerEntry(turn.siteId)];
+    turn.sessionId = await this.ensureSession(conn, conv, { cwd, mcpServers });
+    if (turn.cancelRequested) return 'cancelled';
+    const stop = await conn.prompt(turn.sessionId, prompt);
+    return stop === 'cancelled' || turn.cancelRequested ? 'cancelled' : 'completed';
   }
 
   async ensureSession(conn, conv, { cwd, mcpServers }) {
@@ -202,10 +241,84 @@ class SessionService {
     return sessionId;
   }
 
+  /**
+   * SEO-OPS Internal Agent turn over the existing /agent-runtime web API. The server picks the model (AI Settings),
+   * runs Agent Core + Business Capabilities + Structured RAG and implicit skills; this client only sends the
+   * prompt for one site and shows progress from the run status endpoint (the server answers in one piece).
+   */
+  async sendViaAgentApi(p, conv, turn, prompt) {
+    await this.assertUsable(p);
+    const apiSites = await this.agentApi.sites();
+    if (!apiSites.some((x) => x.siteId === turn.siteId)) {
+      throw tagged('permission_denied', 'Tài khoản SEO-OPS đang đăng nhập không có quyền dùng Agent với website này.');
+    }
+    const controller = new AbortController();
+    turn.abort = () => controller.abort();
+    const runUlid = newUlid();
+    turn.sessionId = runUlid;
+    this.emit({ type: 'run.started', conversationId: conv.id });
+    this.emit({ type: 'thinking', conversationId: conv.id });
+
+    let polling = true;
+    const poll = async () => {
+      while (polling) {
+        await sleep(this.agentApi.pollIntervalMs);
+        if (!polling) break;
+        try {
+          const st = await this.agentApi.runStatus(runUlid, { signal: controller.signal });
+          if (st && polling) {
+            const attempt = st.current_attempt || null;
+            this.emit({
+              type: 'agent.status', conversationId: conv.id,
+              runStatus: st.run_status || null, tier: st.tier || null,
+              model: attempt ? attempt.model || null : null,
+              attempts: Array.isArray(st.attempts) ? st.attempts.length : 0,
+            });
+          }
+        } catch { /* progress is best effort */ }
+      }
+    };
+    const poller = poll();
+    let data;
+    try {
+      data = await this.agentApi.turn({ siteId: turn.siteId, message: prompt, threadUlid: conv.providerSessionId || null, runUlid, signal: controller.signal });
+    } catch (err) {
+      if (err.code === 'thread_scope_mismatch') {
+        conv.providerSessionId = null;
+        this.conversations.save(conv);
+      }
+      throw err;
+    } finally {
+      polling = false;
+      await poller.catch(() => {});
+    }
+    if (turn.cancelRequested) return 'cancelled';
+
+    if (data.thread_ulid) {
+      conv.providerSessionId = String(data.thread_ulid);
+      this.conversations.save(conv);
+    }
+    let text = renderAgentResponse(data);
+    if (data.status === 'awaiting_confirmation') {
+      text = `${text}\n\nThao tác này cần xác nhận. Desktop Agent không thực hiện thay đổi; hãy xác nhận trên SEO-OPS web nếu muốn.`.trim();
+    }
+    const execution = data.execution && typeof data.execution === 'object' ? data.execution : null;
+    turn.execution = execution ? { router: execution.router || null, tools: execution.tools || null, capabilities: execution.capabilities || null } : null;
+    if (execution && Array.isArray(execution.tools)) {
+      for (const t of execution.tools) turn.tools.push({ title: typeof t === 'string' ? t : (t && (t.name || t.tool)) || 'tool', kind: 'seo-ops' });
+    }
+    turn.firstTokenAt = Date.now();
+    turn.text = text;
+    this.emit({ type: 'message.delta', conversationId: conv.id, text });
+    this.emit({ type: 'run.completed', conversationId: conv.id, stopReason: 'end_turn' });
+    return 'completed';
+  }
+
   cancel(conversationId) {
     const turn = this.activeTurns.get(conversationId);
     if (!turn) return false;
     turn.cancelRequested = true;
+    if (typeof turn.abort === 'function') { turn.abort(); return true; }
     const rt = this.runtimes.get(turn.provider);
     if (rt && turn.sessionId) rt.conn.cancel(turn.sessionId);
     return true;
@@ -240,6 +353,10 @@ class SessionService {
   shutdown() {
     for (const [, rt] of this.runtimes) rt.conn.stop();
   }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function tagged(kind, message) {
