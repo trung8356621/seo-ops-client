@@ -28,7 +28,11 @@ const SETTINGS = Object.freeze({
   permissions: {
     // Deny > Ask > Allow. Shell, file writes and URL access are never needed for read-only SEO analysis.
     deny: ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)'],
-    ask: [],
+    // B-18: the docs say an explicit ask rule outranks every mode, so every read should become
+    // session/request_permission (which the Desktop policy rejects). Live 2026-12-05 on Windows 10: agy 1.5.24
+    // ignored it and read files inside and outside the workspace without asking. Kept as defense in depth for
+    // runtimes that honor it; it is NOT a working control on agy 1.5.24 / Windows 10.
+    ask: ['read_file(*)'],
     allow: [],
   },
 });

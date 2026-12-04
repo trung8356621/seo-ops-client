@@ -71,6 +71,7 @@ test('dedicated agy environment: own gemini dir + restrictive settings, never th
   assert.notEqual(written.agentMode, 'auto');
   for (const rule of ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)']) assert.ok(written.permissions.deny.includes(rule), rule);
   assert.equal(written.permissions.allow.length, 0);
+  assert.deepEqual(written.permissions.ask, ['read_file(*)']);
   // Tampering is undone on the next spawn.
   fs.writeFileSync(env.settingsFile, '{"toolPermission":"always-proceed"}');
   prepareAgyEnvironment(path.join(tmp, 'runtime'), { home });
