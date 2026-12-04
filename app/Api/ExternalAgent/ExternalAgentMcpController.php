@@ -19,6 +19,9 @@ use Throwable;
  * project.object_item, article.single, prompt.step_input, article.result_write, project.item_skip, and the
  * read-only SEO Analysis tools seo.site_list, seo.data_read, seo.context_prepare, seo.dataset_export, seo.dataset_read.
  * Business logic lives in the addon providers bound to the ExternalAgent*Provider contracts.
+ *
+ * Tool names are canonical (dotted) by default. Native runtimes that reject dots opt in to dot-free aliases with
+ * `X-SEO-OPS-Tool-Names: native`; see ExternalAgentToolNaming. Dispatch always uses the canonical name.
  */
 final class ExternalAgentMcpController
 {
@@ -48,7 +51,8 @@ final class ExternalAgentMcpController
                 'version' => self::SERVER_VERSION,
             ],
             'connection' => $this->connectionSummary($context),
-            'tools' => $this->toolDefinitions($context),
+            'toolNameStyle' => ExternalAgentToolNaming::styleFromRequest($request),
+            'tools' => ExternalAgentToolNaming::presentTools($this->toolDefinitions($context), ExternalAgentToolNaming::styleFromRequest($request)),
         ])->header('Cache-Control', 'no-store');
     }
 
@@ -72,6 +76,9 @@ final class ExternalAgentMcpController
             return $this->rpcError($id, -32600, 'Invalid Request: method is required.', 400);
         }
 
+        // Tool-name style is presentation only (see ExternalAgentToolNaming); dispatch always uses canonical names.
+        $toolNameStyle = ExternalAgentToolNaming::styleFromRequest($request);
+
         return match ($method) {
             'initialize' => $this->rpcResult($id, [
                 'protocolVersion' => self::PROTOCOL_VERSION,
@@ -83,11 +90,12 @@ final class ExternalAgentMcpController
                     'version' => self::SERVER_VERSION,
                 ],
                 'connection' => $this->connectionSummary($context),
+                'toolNameStyle' => $toolNameStyle,
             ]),
             'notifications/initialized' => response('', 202)->header('Cache-Control', 'no-store'),
             'ping' => $this->rpcResult($id, new \stdClass),
             'tools/list' => $this->rpcResult($id, [
-                'tools' => $this->toolDefinitions($context),
+                'tools' => ExternalAgentToolNaming::presentTools($this->toolDefinitions($context), $toolNameStyle),
             ]),
             'tools/call' => $this->callTool($id, $context, $params),
             default => $this->rpcError($id, -32601, "Method not found: {$method}", 404),
@@ -99,7 +107,9 @@ final class ExternalAgentMcpController
      */
     private function callTool(mixed $id, ExternalAgentContext $context, array $params): JsonResponse
     {
-        $toolName = isset($params['name']) && is_string($params['name']) ? trim($params['name']) : '';
+        $requestedName = isset($params['name']) && is_string($params['name']) ? trim($params['name']) : '';
+        // Native aliases (seo_site_list) resolve to canonical names (seo.site_list) before any scope check.
+        $toolName = ExternalAgentToolNaming::canonical($requestedName);
         $arguments = isset($params['arguments']) && is_array($params['arguments']) ? $params['arguments'] : [];
         $this->activeTool = $toolName;
         $this->activeConnectionId = $context->connectionId();
@@ -140,7 +150,7 @@ final class ExternalAgentMcpController
             return $this->callSeoAnalysis($id, $context, $toolName, $arguments);
         }
 
-        return $this->rpcError($id, -32602, "Unknown or unavailable tool: {$toolName}", 404);
+        return $this->rpcError($id, -32602, "Unknown or unavailable tool: {$requestedName}", 404);
     }
 
     /** @var list<string> */

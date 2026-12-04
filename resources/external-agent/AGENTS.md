@@ -32,6 +32,7 @@ Every module uses the same MCP connection; module Skills only add their own scop
 
 - Verify first with `connection.ping` (optionally `required_scope`). Scopes are read live on every call; a scope added later needs a connector refresh before new tools appear in an open session.
 - Successful calls return `result.structuredContent`; failures return a JSON-RPC `error` with `error.data.http_status`.
+- **Native runtime tool names.** Some native agent runtimes only accept tool names matching `^[a-zA-Z0-9_-]{1,64}$` and drop dotted names. Such clients send the header `X-SEO-OPS-Tool-Names: native` (or add `?tool_names=native` to the MCP URL); `tools/list` then returns only the dot-free aliases (`seo.site_list` → `seo_site_list`, `connection.ping` → `connection_ping`, …) with identical schemas, scopes and site rules. `tools/call` accepts either spelling in both modes. Without the header nothing changes. The Skills use the canonical dotted names; read them as the matching alias when your runtime shows underscores.
 - Never print or store the API Key. The full connection, scope and error rules are in [`content-project/SKILL.md`](content-project/SKILL.md) §2–§3 and apply to every module.
 
 ## 2. Module Registry

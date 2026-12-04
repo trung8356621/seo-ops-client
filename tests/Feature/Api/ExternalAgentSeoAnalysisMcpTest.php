@@ -234,6 +234,68 @@ final class ExternalAgentSeoAnalysisMcpTest extends TestCase
         self::assertStringContainsString('../content-project/generator-regenerate.md', $skill);
     }
 
+    public function test_default_catalog_keeps_canonical_dotted_names_for_existing_agents(): void
+    {
+        $key = $this->key(['seo:analysis:read']);
+        $default = $this->rpc($key, 'tools/list')->json('result.tools');
+        $explicit = $this->rpc($key, 'tools/list', [], ['X-SEO-OPS-Tool-Names' => 'canonical'])->json('result.tools');
+        self::assertSame($default, $explicit);
+        self::assertContains('seo.site_list', array_column($default, 'name'));
+        self::assertSame('canonical', $this->rpc($key, 'initialize')->json('result.toolNameStyle'));
+    }
+
+    public function test_native_opt_in_lists_only_dot_free_names_with_identical_schemas(): void
+    {
+        $key = $this->key(['seo:analysis:read']);
+        $canonical = $this->rpc($key, 'tools/list')->json('result.tools');
+        foreach ([['X-SEO-OPS-Tool-Names' => 'native'], []] as $i => $headers) {
+            $native = $i === 0
+                ? $this->rpc($key, 'tools/list', [], $headers)->json('result.tools')
+                : $this->postJson('/api/v1/external-agent/mcp?tool_names=native', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list', 'params' => []], ['Authorization' => 'Bearer '.$key])->json('result.tools');
+            $names = array_column($native, 'name');
+            sort($names);
+            self::assertSame(['connection_ping', 'seo_context_prepare', 'seo_data_read', 'seo_dataset_export', 'seo_dataset_read', 'seo_site_list'], $names);
+            foreach ($native as $j => $tool) {
+                self::assertMatchesRegularExpression('/^[a-zA-Z0-9_-]{1,64}$/', $tool['name']);
+                // agy prefixes "mcp_<server>_": the longest alias must still fit 64 characters with a short server name.
+                self::assertLessThanOrEqual(64, strlen('mcp_seo-ops_'.$tool['name']));
+                self::assertStringNotContainsString('seo.', (string) ($tool['description'] ?? ''));
+                self::assertSame(array_keys($canonical[$j]['inputSchema']['properties'] ?? []), array_keys($tool['inputSchema']['properties'] ?? []));
+                self::assertSame($canonical[$j]['inputSchema']['required'] ?? [], $tool['inputSchema']['required'] ?? []);
+                self::assertSame(\App\Api\ExternalAgent\ExternalAgentToolNaming::alias($canonical[$j]['name']), $tool['name']);
+            }
+        }
+        self::assertSame('native', $this->rpc($key, 'initialize', [], ['X-SEO-OPS-Tool-Names' => 'native'])->json('result.toolNameStyle'));
+    }
+
+    public function test_both_names_dispatch_to_the_same_tool_with_unchanged_scope_and_site_enforcement(): void
+    {
+        $key = $this->key(['seo:analysis:read']);
+        $native = ['X-SEO-OPS-Tool-Names' => 'native'];
+
+        $viaAlias = $this->payload($this->rpc($key, 'tools/call', ['name' => 'seo_site_list', 'arguments' => []], $native));
+        $viaCanonical = $this->payload($this->tool($key, 'seo.site_list'));
+        $viaAliasDefault = $this->payload($this->tool($key, 'seo_site_list'));
+        self::assertSame($viaCanonical['sites'], $viaAlias['sites']);
+        self::assertSame($viaCanonical['sites'], $viaAliasDefault['sites']);
+        self::assertFalse($viaAlias['mutated']);
+
+        // Site scope and validation are the canonical tool's: out-of-account site and bad args are still rejected.
+        $this->rpc($key, 'tools/call', ['name' => 'seo_data_read', 'arguments' => ['resource' => 'articles', 'site_id' => 401]], $native)
+            ->assertJsonPath('error.code', 'external_agent_site_scope_denied');
+        $this->rpc($key, 'tools/call', ['name' => 'seo_data_read', 'arguments' => ['resource' => 'articles']], $native)
+            ->assertJsonPath('error.code', -32602);
+
+        // Scope gate unchanged: a connection without seo:analysis:read cannot call the alias either.
+        $plain = $this->key(ExternalAgentScopeCatalog::defaultScopes());
+        $this->rpc($plain, 'tools/call', ['name' => 'seo_data_read', 'arguments' => ['resource' => 'articles', 'site_id' => 301]], $native)
+            ->assertJsonPath('error.code', -32003);
+        // Write tools stay unavailable to a read-only connection under any spelling.
+        $this->rpc($key, 'tools/call', ['name' => 'article_result_write', 'arguments' => []], $native)->assertJsonPath('error.code', -32003);
+        $this->rpc($key, 'tools/call', ['name' => 'seo_unknown_tool', 'arguments' => []], $native)->assertJsonPath('error.code', -32602);
+        self::assertSame([], $this->transport->paths);
+    }
+
     public function test_dataset_writer_is_the_shared_qa_writer(): void
     {
         self::assertInstanceOf(DatasetPackageWriter::class, app(DatasetPackageWriter::class));
@@ -246,9 +308,10 @@ final class ExternalAgentSeoAnalysisMcpTest extends TestCase
             ->create('SEO '.uniqid(), $scopes, (int) $this->ownerA->id, (int) $this->ownerA->id, $siteId)['raw_key'];
     }
 
-    private function rpc(string $key, string $method, array $params = []): \Illuminate\Testing\TestResponse
+    /** @param array<string, string> $headers */
+    private function rpc(string $key, string $method, array $params = [], array $headers = []): \Illuminate\Testing\TestResponse
     {
-        return $this->postJson('/api/v1/external-agent/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params], ['Authorization' => 'Bearer '.$key]);
+        return $this->postJson('/api/v1/external-agent/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params], ['Authorization' => 'Bearer '.$key] + $headers);
     }
 
     private function tool(string $key, string $name, array $arguments = []): \Illuminate\Testing\TestResponse

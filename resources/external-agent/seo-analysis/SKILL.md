@@ -30,6 +30,8 @@ Transport, URL (`%%MCP_SERVER_URL%%`), authentication, `X-Site-Id`, scope refres
 - `seo:analysis:read` is read-only and opt-in: the user enables it on the External Agent connection in SEO-OPS. It does not grant any Content Project or write permission.
 - Check it with `connection.ping` + `required_scope: "seo:analysis:read"`. If the ping succeeds but the `seo.*` tools are missing, the client tool list is stale (refresh the connector, see Content Project SKILL §2).
 
+**Native runtime names**: if your runtime lists `seo_site_list`, `seo_data_read`, `seo_context_prepare`, `seo_dataset_export`, `seo_dataset_read` (underscore instead of dot), these are the same tools with the same arguments, scope and site rules. The client opted in with `X-SEO-OPS-Tool-Names: native` (see `../AGENTS.md` §1a). Read every `seo.<name>` below as `seo_<name>`.
+
 **Site selection**: pass `site_id` on every `seo.*` call unless the connection is scoped to one site (`connection.site_id` not null) or the account has exactly one site. Otherwise call `seo.site_list` and ask the user which website when the request does not name it. Never analyse a site the user did not ask about.
 
 ## 3. Tool reference
