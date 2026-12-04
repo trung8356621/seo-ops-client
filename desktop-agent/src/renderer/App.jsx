@@ -302,6 +302,7 @@ function Message({ m }) {
               {m.metrics.blocked && m.metrics.blocked.length ? ` · chặn ${m.metrics.blocked.length}` : ''}
             </span>
           )}
+          {m.metrics && m.metrics.routing && <RoutingTag routing={m.metrics.routing} />}
         </div>
       )}
     </div>
@@ -378,4 +379,20 @@ function Settings({ settings, onClose, onSaved }) {
       </div>
     </div>
   );
+}
+
+const POLICY_TEXT = {
+  answer_from_routing: 'SEO-OPS trả lời trực tiếp',
+  provider_with_context: 'provider + context SEO-OPS',
+  provider_without_context: 'provider tự tra cứu',
+};
+
+/** R-1: one compact line saying how SEO-OPS routed the turn (capability · implicit skill · policy). */
+function RoutingTag({ routing }) {
+  if (routing.status === 'unavailable' || routing.error) {
+    return <span className="tag warn" title={routing.error || ''}>routing không khả dụng</span>;
+  }
+  const parts = [routing.capability || routing.outcome, routing.skill, POLICY_TEXT[routing.policy] || routing.policy].filter(Boolean);
+  const extra = routing.seoDataToolCalls && routing.seoDataToolCalls.length ? ` · tra lại ${routing.seoDataToolCalls.length}` : '';
+  return <span className="tag route" title="Semantic Router của SEO-OPS">route: {parts.join(' · ')}{extra}</span>;
 }

@@ -2,7 +2,8 @@
 
 /**
  * Minimal client for the SEO-OPS External Agent MCP server, used by the Desktop main process only for
- * the connection check and the website list. Analysis calls are made by the native agent itself.
+ * the connection check, the website list and the routing step (seo.intent_route) that runs before every
+ * native-provider turn. Further data calls, if any, are made by the native agent itself.
  */
 class SeoOpsMcpClient {
   constructor({ baseUrl, apiKey, fetchImpl = globalThis.fetch, timeoutMs = 20000 }) {
@@ -69,6 +70,25 @@ class SeoOpsMcpClient {
     const result = await this.rpc('tools/call', { name: 'seo.site_list', arguments: {} });
     const data = result && (result.structuredContent || parseText(result));
     return { sites: (data && data.sites) || [], connectionSiteId: data ? data.connection_site_id : null };
+  }
+
+  /**
+   * R-1 Unified Semantic Skill Routing: the SEO-OPS Semantic Router, implicit skill and context preparation for
+   * one question (`seo.intent_route`, no model on the server). Called by the Desktop main process BEFORE a native
+   * provider runs, so routing never depends on the provider choosing to call a tool.
+   */
+  async intentRoute(siteId, question, history = []) {
+    try {
+      const result = await this.rpc('tools/call', { name: 'seo.intent_route', arguments: { site_id: siteId, question, history } }, { siteId });
+      const data = result && (result.structuredContent || parseText(result));
+      if (!data || typeof data !== 'object') throw new SeoOpsError('provider_error', 'Unexpected seo.intent_route response.');
+      return data;
+    } catch (err) {
+      if (err instanceof SeoOpsError && /unknown or unavailable tool|not available/i.test(err.message)) {
+        throw new SeoOpsError('route_unavailable', 'SEO-OPS server has no seo.intent_route yet.');
+      }
+      throw err;
+    }
   }
 
   /** ACP HTTP MCP server entry for a session, pinned to one site, with native (dot-free) tool names. */

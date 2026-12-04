@@ -6,6 +6,7 @@ const { SeoOpsMcpClient } = require('./seoops/mcp-client');
 const { syncSkills } = require('./seoops/skill-sync');
 const { profileIdFor } = require('./store/conversation-store');
 const { STATUS, isUsable } = require('./provider-status');
+const { routingHistory, routingTrace, planRoutedTurn, seoDataToolCalls } = require('./routing/routed-turn');
 const { renderAgentResponse, newUlid } = require('./seoops/agent-api-client');
 
 /**
@@ -204,6 +205,7 @@ class SessionService {
         blocked: turn.blocked,
         usage: turn.usage,
         ...(turn.execution ? { execution: turn.execution } : {}),
+        ...(turn.routing ? { routing: { ...turn.routing, providerCalled: turn.providerCalled === true, seoDataToolCalls: seoDataToolCalls(turn.tools) } } : {}),
       },
     });
     this.conversations.save(fresh);
@@ -212,6 +214,21 @@ class SessionService {
 
   /** Native runtime turn over ACP (provider must be usable: installed and past its security/policy gate). */
   async sendViaAcp(conv, turn, prompt) {
+    // R-1: Routing -> Implicit Skill -> Context happen here, in the application, before the provider runs.
+    const p = this.provider(turn.provider);
+    await this.assertUsable(p);
+    const plan = await this.routeTurn(conv, turn, prompt);
+    if (turn.cancelRequested) return 'cancelled';
+    if (plan.mode === 'local') {
+      // The router answered (clarify / guidance / out of scope / web confirmation): no provider call, no quota.
+      this.emit({ type: 'run.started', conversationId: conv.id });
+      turn.firstTokenAt = Date.now();
+      turn.text = plan.text;
+      turn.providerCalled = false;
+      this.emit({ type: 'message.delta', conversationId: conv.id, text: plan.text });
+      this.emit({ type: 'run.completed', conversationId: conv.id, stopReason: 'answered_by_router' });
+      return 'completed';
+    }
     const conn = await this.runtime(turn.provider);
     const cwd = this.workspaceDir(turn.siteId, turn.provider);
     fs.mkdirSync(cwd, { recursive: true });
@@ -220,8 +237,26 @@ class SessionService {
     const mcpServers = [this.seo.client.mcpServerEntry(turn.siteId)];
     turn.sessionId = await this.ensureSession(conn, conv, { cwd, mcpServers });
     if (turn.cancelRequested) return 'cancelled';
-    const stop = await conn.prompt(turn.sessionId, prompt);
+    turn.providerCalled = true;
+    const stop = await conn.prompt(turn.sessionId, plan.text);
     return stop === 'cancelled' || turn.cancelRequested ? 'cancelled' : 'completed';
+  }
+
+  /** Calls seo.intent_route once for this turn and records the routing trace. */
+  async routeTurn(conv, turn, prompt) {
+    const started = Date.now();
+    let route = null;
+    let error = null;
+    try {
+      route = await this.seo.client.intentRoute(turn.siteId, prompt, routingHistory(conv.messages, prompt));
+    } catch (err) {
+      if (err.kind === 'auth_required' || err.kind === 'permission_denied') throw err;
+      error = err.kind || 'provider_error';
+      this.emit({ type: 'notice', conversationId: conv.id, level: 'warning', message: 'Không định tuyến được qua SEO-OPS; provider tự dùng công cụ MCP cho lượt này.' });
+    }
+    turn.routing = routingTrace(route, { elapsedMs: Date.now() - started, error });
+    this.emit({ type: 'routing', conversationId: conv.id, routing: turn.routing });
+    return planRoutedTurn(route, prompt);
   }
 
   async ensureSession(conn, conv, { cwd, mcpServers }) {

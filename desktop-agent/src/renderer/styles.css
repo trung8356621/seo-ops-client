@@ -60,4 +60,5 @@ input[aria-invalid='true'] { border-color: #b42318; outline-color: #b42318; }
 .tag.off { background: #f4f0e6; color: #7a5a12; }
 
 .tag.warn { background: #fff4d6; color: #8a5a00; }
+.tag.route { background: #e8f0fe; color: #1a4fa0; }
 .warn { color: #8a5a00; }
