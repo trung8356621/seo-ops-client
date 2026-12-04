@@ -245,3 +245,44 @@ test('blocked native provider cannot start or send (security gate enforced in th
   assert.equal(r.error.kind, STATUS.SECURITY_BLOCKED);
   assert.equal(svc.runtimes.size, 0, 'agy was never spawned');
 });
+
+// ---------------------------------------------------------------------------------------------------------
+// Personal-test opt-in for known limitations (owner decision 2026-12-05)
+
+const { applyRiskAcceptance } = require('../src/main/provider-status');
+const { SettingsStore } = require('../src/main/store/settings-store');
+const { validateSettingsPatch } = require('../src/main/store/settings-validation');
+
+test('opt-in: only an explicit acceptance of the exact finding unblocks Antigravity; a changed finding re-blocks', async () => {
+  const gate = securityGate(AGY_SECURITY, 'win32', '10.0.19045');
+  assert.equal(gate.optIn, true);
+  assert.equal(gate.findingId, 'agy-1.5.24-win32-10-B17-B18');
+  assert.equal(applyRiskAcceptance(gate, null).status, STATUS.SECURITY_BLOCKED);
+  assert.equal(applyRiskAcceptance(gate, { findingId: 'something-older' }).status, STATUS.SECURITY_BLOCKED);
+  const ok = applyRiskAcceptance(gate, { findingId: gate.findingId, at: '2026-12-05T00:00:00Z' });
+  assert.equal(ok.status, STATUS.INSTALLED);
+  assert.equal(ok.riskAccepted, true);
+  assert.match(ok.warning, /ngoài workspace/);
+  assert.equal(applyRiskAcceptance(null, { findingId: 'x' }), null, 'verified platform needs no opt-in');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'optin-'));
+  const agy = fakeAgy(dir);
+  let ra = {};
+  const providers = buildProviders({ settings: () => ({ agyPath: agy, riskAcceptance: ra }), runtimeDir: dir, devMock: false, platform: 'win32', release: '10.0.19045', env: { PATH: '' } });
+  const p = providers.find((x) => x.id === 'google-antigravity');
+  assert.equal((await p.availability()).status, STATUS.SECURITY_BLOCKED);
+  ra = { 'google-antigravity': { findingId: 'agy-1.5.24-win32-10-B17-B18' } };
+  const a = await p.availability();
+  assert.equal(a.status, STATUS.INSTALLED);
+  assert.equal(isUsable(a.status), true);
+  assert.equal(a.riskAccepted, true);
+});
+
+test('opt-in cannot be set through settings:save; stored acceptance is sanitised', () => {
+  assert.deepEqual(validateSettingsPatch({ riskAcceptance: { 'google-antigravity': { findingId: 'agy-1.5.24-win32-10-B17-B18' } } }), {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ra-'));
+  const store = new SettingsStore(dir, { isEncryptionAvailable: () => false });
+  assert.deepEqual(store.get().riskAcceptance, {});
+  store.update({ riskAcceptance: { 'google-antigravity': { findingId: 'f', at: '2026' }, 'Bad Id!': { findingId: 'x' }, other: 'junk' } });
+  assert.deepEqual(store.get().riskAcceptance, { 'google-antigravity': { findingId: 'f', at: '2026' } });
+});

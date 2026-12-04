@@ -58,3 +58,6 @@ input[aria-invalid='true'] { border-color: #b42318; outline-color: #b42318; }
 .providers li button { margin-top: 4px; }
 .tag.ok { background: #e3f6e8; color: #1d6b34; }
 .tag.off { background: #f4f0e6; color: #7a5a12; }
+
+.tag.warn { background: #fff4d6; color: #8a5a00; }
+.warn { color: #8a5a00; }

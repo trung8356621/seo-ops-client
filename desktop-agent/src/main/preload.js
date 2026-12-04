@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('agent', {
   openSeoOps: (relPath) => call('open:seoops', relPath),
   seoApiLogin: () => call('seoapi:login'),
   seoApiLogout: () => call('seoapi:logout'),
+  acceptProviderRisk: (provider) => call('providers:acceptRisk', provider),
+  revokeProviderRisk: (provider) => call('providers:revokeRisk', provider),
   onEvent: (cb) => {
     const listener = (_e, event) => cb(event);
     ipcRenderer.on('agent:event', listener);

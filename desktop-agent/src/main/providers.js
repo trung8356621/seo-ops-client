@@ -7,7 +7,7 @@ const { AcpConnection } = require('./acp/acp-client');
 const { resolveAgyBinary, readVersion, agyAcpArgs, spawnRuntime } = require('./runtime/process-manager');
 const { prepareAgyEnvironment } = require('./runtime/agy-environment');
 const { filteredEnv } = require('./runtime/env');
-const { STATUS, securityGate } = require('./provider-status');
+const { STATUS, securityGate, applyRiskAcceptance } = require('./provider-status');
 
 const CLIENT_INFO = { name: 'seo-ops-desktop-agent', title: 'SEO-OPS Desktop Agent', version: '0.2.0' };
 
@@ -48,6 +48,11 @@ const AGY_SECURITY = Object.freeze({
     'win32-10': 'SECURITY_BLOCKED: trên Windows 10, agy 1.5.24 đọc file ngoài workspace và .env mà không xin quyền (B-18, D-32); không có sandbox hệ điều hành.',
     default: 'SECURITY_BLOCKED: chưa đạt kiểm thử decoy đọc file trên nền tảng này.',
   },
+  // Known limitations the user may accept for personal testing (B-17, B-18). Not a release approval.
+  findingIds: {
+    'win32-10': 'agy-1.5.24-win32-10-B17-B18',
+    default: 'agy-unverified-filesystem',
+  },
 });
 
 /**
@@ -83,8 +88,8 @@ function buildProviders({ settings, runtimeDir, agentApi = null, devMock = proce
     async availability() {
       const d = await this.detect();
       if (!d.available) return { status: STATUS.NOT_INSTALLED, reason: 'Chưa cài Antigravity CLI (agy).' };
-      const blocked = securityGate(AGY_SECURITY, platform, release);
-      if (blocked) return { ...blocked, version: d.version };
+      const gate = applyRiskAcceptance(securityGate(AGY_SECURITY, platform, release), (settings().riskAcceptance || {})['google-antigravity']);
+      if (gate) return { ...gate, version: d.version };
       return { status: STATUS.INSTALLED, version: d.version };
     },
     connect(detected, policy) {

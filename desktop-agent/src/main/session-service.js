@@ -75,6 +75,7 @@ class SessionService {
         id: p.id, kind: p.kind, label: p.label, billing: p.billing,
         status: a.status, usable: isUsable(a.status), available: isUsable(a.status),
         reason: a.reason || null, version: a.version || null, installed: a.installed ?? null,
+        optIn: !!a.optIn, riskAccepted: !!a.riskAccepted, warning: a.warning || null, findingId: a.findingId || null,
         running: !!(rt && rt.conn.running),
         info: rt && rt.conn.info ? rt.conn.info : null,
       });
@@ -348,6 +349,16 @@ class SessionService {
       }
     }
     this.emit({ ...event, conversationId: ref.convId });
+  }
+
+  /** Stops a native runtime (e.g. after the user withdraws a risk opt-in). */
+  async stopRuntime(providerId) {
+    const rt = this.runtimes.get(providerId);
+    if (!rt) return false;
+    rt.conn.stop();
+    this.runtimes.delete(providerId);
+    this.emit({ type: 'provider.status', provider: providerId, running: false });
+    return true;
   }
 
   shutdown() {

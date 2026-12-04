@@ -1,7 +1,7 @@
 'use strict';
 
 const path = require('node:path');
-const { app, BrowserWindow, ipcMain, safeStorage, session, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } = require('electron');
 const { SettingsStore } = require('./store/settings-store');
 const { validateSettingsPatch } = require('./store/settings-validation');
 const { ConversationStore } = require('./store/conversation-store');
@@ -80,6 +80,38 @@ app.whenReady().then(() => {
     const { key: _omit, ...rest } = valid;
     settingsStore.update(rest);
     return settingsStore.publicView();
+  });
+  // Personal-test opt-in for a provider blocked by a known security limitation. Consent is asked by a native
+  // dialog in the main process (not by the renderer), tied to the exact finding, and can be withdrawn.
+  handle('providers:acceptRisk', async (provider) => {
+    const id = str(provider, 64);
+    const current = (await service.listProviders()).find((p) => p.id === id);
+    if (!current || !current.optIn || !current.findingId) throw Object.assign(new Error('Provider này không có lựa chọn bật thủ công.'), { kind: 'unsupported' });
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      title: 'Bật provider có giới hạn bảo mật',
+      message: `Bật ${current.label} cho thử nghiệm cá nhân?`,
+      detail: `${String(current.reason || '').replace(/^SECURITY_BLOCKED:\s*/, '')}\n\n`
+        + 'Runtime có thể đọc file trên máy ngoài workspace riêng mà không hỏi. Chỉ dùng trên máy không có file bí mật quan trọng ngoài tầm kiểm soát. '
+        + 'Desktop vẫn từ chối shell và thao tác ghi, giữ workspace riêng, không cấp thêm quyền. Đây không phải phê duyệt phát hành.',
+      buttons: ['Hủy', 'Tôi hiểu rủi ro, bật'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (response !== 1) return { accepted: false };
+    const ra = { ...(settingsStore.get().riskAcceptance || {}) };
+    ra[id] = { findingId: current.findingId, at: new Date().toISOString() };
+    settingsStore.update({ riskAcceptance: ra });
+    return { accepted: true };
+  });
+  handle('providers:revokeRisk', async (provider) => {
+    const id = str(provider, 64);
+    const ra = { ...(settingsStore.get().riskAcceptance || {}) };
+    delete ra[id];
+    settingsStore.update({ riskAcceptance: ra });
+    await service.stopRuntime(id);
+    return { accepted: false };
   });
   handle('seoops:connect', () => service.connectSeoOps());
   handle('seoops:state', () => service.seoView());

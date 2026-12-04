@@ -8,6 +8,7 @@ const DEFAULTS = Object.freeze({
   agyPath: '',
   sandbox: true,
   autoAllowSeoTools: true,
+  riskAcceptance: {},
 });
 
 /**
@@ -61,6 +62,16 @@ function pick(obj) {
   if (typeof obj.agyPath === 'string') out.agyPath = obj.agyPath.trim();
   if (typeof obj.sandbox === 'boolean') out.sandbox = obj.sandbox;
   if (typeof obj.autoAllowSeoTools === 'boolean') out.autoAllowSeoTools = obj.autoAllowSeoTools;
+  if (obj.riskAcceptance && typeof obj.riskAcceptance === 'object' && !Array.isArray(obj.riskAcceptance)) {
+    // Written only by the main-process consent dialog (providers:acceptRisk), never by settings:save.
+    const ra = {};
+    for (const [id, v] of Object.entries(obj.riskAcceptance)) {
+      if (/^[a-z0-9-]{1,64}$/.test(id) && v && typeof v.findingId === 'string' && v.findingId.length <= 128) {
+        ra[id] = { findingId: v.findingId, at: typeof v.at === 'string' ? v.at.slice(0, 40) : null };
+      }
+    }
+    out.riskAcceptance = ra;
+  }
   return out;
 }
 

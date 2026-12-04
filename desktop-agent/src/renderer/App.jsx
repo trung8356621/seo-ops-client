@@ -160,6 +160,17 @@ export default function App() {
     await refreshProviders();
   };
 
+  const acceptRisk = async (id) => {
+    setNotice(null);
+    try { await unwrap(api.acceptProviderRisk(id)); } catch (e) { setNotice(e.message); }
+    await refreshProviders();
+  };
+
+  const revokeRisk = async (id) => {
+    await unwrap(api.revokeProviderRisk(id)).catch(() => {});
+    await refreshProviders();
+  };
+
   const resolveApproval = async (approval, allow) => {
     await api.resolvePermission(provider, approval.requestKey, allow);
     setLive((l) => (l ? { ...l, approvals: l.approvals.filter((a) => a.requestKey !== approval.requestKey) } : l));
@@ -204,8 +215,11 @@ export default function App() {
           <ul className="providers small">
             {providers.map((p) => (
               <li key={p.id} className={`provider ${p.status}`} title={p.reason || ''}>
-                <span className={`tag ${p.usable ? 'ok' : 'off'}`}>{STATUS_TEXT[p.status] || p.status}</span> {p.label}
+                <span className={`tag ${p.riskAccepted ? 'warn' : p.usable ? 'ok' : 'off'}`}>{p.riskAccepted ? 'Bật thủ công (có rủi ro)' : (STATUS_TEXT[p.status] || p.status)}</span> {p.label}
                 {!p.usable && p.reason && <div className="muted">{p.reason}</div>}
+                {p.riskAccepted && p.warning && <div className="warn small">⚠ {p.warning} Shell và thao tác ghi vẫn bị từ chối.</div>}
+                {!p.usable && p.optIn && <button onClick={() => acceptRisk(p.id)}>Bật cho thử nghiệm cá nhân…</button>}
+                {p.riskAccepted && <button onClick={() => revokeRisk(p.id)}>Tắt</button>}
                 {p.id === 'seo-ops-agent' && p.status === 'auth_required' && <button onClick={seoApiLogin}>Đăng nhập SEO-OPS</button>}
                 {p.id === 'seo-ops-agent' && p.status === 'available' && <button onClick={seoApiLogout}>Đăng xuất</button>}
               </li>
@@ -213,6 +227,7 @@ export default function App() {
           </ul>
           {providerInfo && providerInfo.usable && (
             <div className="small muted">
+              {providerInfo.riskAccepted && <><b className="warn">⚠ Giới hạn bảo mật đã biết: runtime có thể đọc file ngoài workspace.</b><br /></>}
               {providerInfo.version ? `Phiên bản: ${providerInfo.version}` : ''}
               {providerInfo.kind === 'acp' && <><br />Runtime: {providerInfo.running ? 'đang chạy' : 'chưa chạy'}</>}
               <br />Nguồn model/quota: {providerInfo.billing}
