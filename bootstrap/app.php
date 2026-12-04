@@ -29,6 +29,9 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::prefix('api/v1')
                 ->group(base_path('routes/api-access.php'));
 
+            Route::prefix('api/v1/external-agent')
+                ->group(base_path('routes/api-external-agent.php'));
+
             $temporaryAccessRoutes = base_path('addons/seo/routes/api-access-temporary.php');
             if (is_file($temporaryAccessRoutes)) {
                 Route::prefix('api/v1/access')
@@ -73,6 +76,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'service.api' => \App\Api\Middleware\AuthenticateServiceApi::class,
             'service.api.scope' => \App\Api\Middleware\RequireServiceApiScope::class,
             'service.access.temporary' => \App\Api\Middleware\ResolveTemporaryServiceAccess::class,
+            'external.agent.api' => \App\Api\ExternalAgent\Middleware\AuthenticateExternalAgent::class,
+            'external.agent.scope' => \App\Api\ExternalAgent\Middleware\RequireExternalAgentScope::class,
         ]);
 
         $middleware->validateCsrfTokens(except: [

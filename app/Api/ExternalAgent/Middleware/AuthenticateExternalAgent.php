@@ -1,0 +1,136 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Api\ExternalAgent\Middleware;
+
+use App\Api\ExternalAgent\ExternalAgentContext;
+use App\Api\ExternalAgent\ExternalAgentKeyResolver;
+use App\Core\Sites\SiteAccess;
+use App\Models\ExternalAgentConnection;
+use App\Models\Site;
+use Closure;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * Authenticates inbound External Agent MCP requests.
+ * Accepts ext_agent_* keys ONLY — never accepts OPS Server Key (services.service_key),
+ * Service API keys (svc_live_* / svc_gate_*), or Model Provider keys.
+ */
+final class AuthenticateExternalAgent
+{
+    public const REQUEST_CONTEXT_KEY = 'external_agent_context';
+
+    public function __construct(
+        private readonly ExternalAgentKeyResolver $resolver,
+        private readonly SiteAccess $siteAccess,
+    ) {}
+
+    public function handle(Request $request, Closure $next): Response
+    {
+        $token = $this->extractBearerToken($request);
+        if ($token === null) {
+            return $this->error('external_agent_unauthorized', 'External Agent API key is required.', 401);
+        }
+
+        $connection = $this->resolver->resolve($token);
+        if (! $connection instanceof ExternalAgentConnection) {
+            return $this->error('external_agent_unauthorized', 'Invalid External Agent API key.', 401);
+        }
+
+        if ($connection->isKeyRevoked()) {
+            return $this->error('external_agent_unauthorized', 'External Agent API key has been revoked.', 401);
+        }
+
+        if (! $connection->isActive()) {
+            return $this->error('external_agent_disabled', 'External Agent connection is disabled.', 403);
+        }
+
+        $requestedSiteId = $this->extractRequestedSiteId($request);
+        if ($requestedSiteId !== null) {
+            if (! $connection->allowsSite($requestedSiteId)) {
+                return $this->error('external_agent_site_scope_denied', 'Requested site is outside this connection scope.', 403);
+            }
+
+            $ownerId = $connection->account_owner_id;
+            if ($ownerId !== null && $ownerId > 0 && $this->sitesTableExists()) {
+                if (! $this->siteAccess->canAccessSite($requestedSiteId, fallbackOwnerId: (int) $ownerId)) {
+                    return $this->error('external_agent_site_scope_denied', 'Requested site is outside the account scope.', 403);
+                }
+            }
+        }
+
+        $context = new ExternalAgentContext($connection, $requestedSiteId);
+        $request->attributes->set(self::REQUEST_CONTEXT_KEY, $context);
+        app()->instance(ExternalAgentContext::class, $context);
+
+        $this->touchLastConnected($connection);
+
+        return $next($request);
+    }
+
+    private function extractBearerToken(Request $request): ?string
+    {
+        $header = (string) $request->header('Authorization', '');
+        if (preg_match('/^\s*Bearer\s+(\S+)\s*$/i', $header, $m) !== 1) {
+            return null;
+        }
+
+        $token = trim((string) $m[1]);
+
+        return $token !== '' ? $token : null;
+    }
+
+    private function extractRequestedSiteId(Request $request): ?int
+    {
+        $raw = $request->header('X-Site-Ref')
+            ?? $request->header('X-Site-Id')
+            ?? $request->input('site_id')
+            ?? $request->input('params.arguments.site_id');
+
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+
+        $value = trim((string) $raw);
+        if (preg_match('/^site:(\d+)$/i', $value, $m) === 1) {
+            return max(1, (int) $m[1]);
+        }
+        if (ctype_digit($value) && (int) $value > 0) {
+            return (int) $value;
+        }
+
+        return null;
+    }
+
+    private function sitesTableExists(): bool
+    {
+        try {
+            return Schema::connection((new Site)->getConnectionName() ?? config('database.core_connection', 'mysql'))
+                ->hasTable('sites');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function touchLastConnected(ExternalAgentConnection $connection): void
+    {
+        try {
+            $connection->forceFill(['last_connected_at' => now()])->saveQuietly();
+        } catch (\Throwable) {
+        }
+    }
+
+    private function error(string $code, string $message, int $status): JsonResponse
+    {
+        return response()->json([
+            'error' => [
+                'code' => $code,
+                'message' => $message,
+            ],
+        ], $status)->header('Cache-Control', 'no-store');
+    }
+}
