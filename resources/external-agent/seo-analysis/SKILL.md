@@ -13,7 +13,8 @@ write_scopes: []
 ## 1. System overview
 
 - **SEO-OPS** owns the website data (articles, keywords, keyword groups, topics, topic DNA, SEO audit, links, Content Projects) and serves it through bounded, site-scoped read tools. The same retrieval services feed the SEO-OPS Internal Agent.
-- **You** own the reasoning: understand the question, choose the tools and parameters, analyse, advise. SEO-OPS never calls a model for you in this module.
+- **You** own the reasoning: analyse and advise. SEO-OPS never calls a model for you in this module.
+- **Routing comes from SEO-OPS.** The SEO-OPS Semantic Router (the same one the SEO-OPS Internal Agent uses) decides the capability, the implicit skill and the context for each question (`seo.intent_route`). When your client already ran it and gave you a prepared SEO-OPS context, answer from that context and do not fetch the same data again.
 - Every tool here is **read-only** (`mutated: false`). No tool in this module creates, edits, publishes or deletes anything.
 - Simple factual questions ("how many published articles?") can be answered straight from the data. Analysis questions need evidence from several resources; plan the calls before making them.
 
@@ -25,12 +26,12 @@ Transport, URL (`%%MCP_SERVER_URL%%`), authentication, `X-Site-Id`, scope refres
 
 | Scope | Unlocks |
 |---|---|
-| `seo:analysis:read` | `seo.site_list`, `seo.data_read`, `seo.context_prepare`, `seo.dataset_export`, `seo.dataset_read` |
+| `seo:analysis:read` | `seo.site_list`, `seo.data_read`, `seo.context_prepare`, `seo.dataset_export`, `seo.dataset_read`, `seo.intent_route` |
 
 - `seo:analysis:read` is read-only and opt-in: the user enables it on the External Agent connection in SEO-OPS. It does not grant any Content Project or write permission.
 - Check it with `connection.ping` + `required_scope: "seo:analysis:read"`. If the ping succeeds but the `seo.*` tools are missing, the client tool list is stale (refresh the connector, see Content Project SKILL §2).
 
-**Native runtime names**: if your runtime lists `seo_site_list`, `seo_data_read`, `seo_context_prepare`, `seo_dataset_export`, `seo_dataset_read` (underscore instead of dot), these are the same tools with the same arguments, scope and site rules. The client opted in with `X-SEO-OPS-Tool-Names: native` (see `../AGENTS.md` §1a). Read every `seo.<name>` below as `seo_<name>`.
+**Native runtime names**: if your runtime lists `seo_site_list`, `seo_data_read`, `seo_context_prepare`, `seo_dataset_export`, `seo_dataset_read`, `seo_intent_route` (underscore instead of dot), these are the same tools with the same arguments, scope and site rules. The client opted in with `X-SEO-OPS-Tool-Names: native` (see `../AGENTS.md` §1a). Read every `seo.<name>` below as `seo_<name>`.
 
 **Site selection**: pass `site_id` on every `seo.*` call unless the connection is scoped to one site (`connection.site_id` not null) or the account has exactly one site. Otherwise call `seo.site_list` and ask the user which website when the request does not name it. Never analyse a site the user did not ask about.
 
@@ -83,6 +84,15 @@ Optional shortcut. SEO-OPS Structured RAG reads the question, plans several reso
 - **Retrieval completeness.** `resolution_trace.retrieval_execution` lists `planned` modules, `executed` steps, `skipped` modules (each with `reason` and `evidence`) and `missing` requirements. After an unquoted subject is resolved, articles are read in that subject's scope (`search` = subject phrase, `task` from the plan); `retrieval:articles:no_article_matched_resolved_subject` means none matched, not that the site has no articles.
 - `dataset_requested` returns `next_tool` with `next_tool_arguments` (`site_id`, `status`, `limit`) that keep the user's publication filter; pass them unchanged to `seo.dataset_export`.
 
+### `seo.intent_route` (`seo:analysis:read`)
+SEO-OPS Semantic Router for one question: the routing, implicit skill and context preparation of the SEO-OPS Internal Agent, stopped before any model. Call it first for a natural-language question unless your client already gave you its result.
+- Input: `question` (required), `site_id`, `history` (last ≤ 6 {`role`, `content`}; only resolves references, never evidence), `include_evidence` (default true).
+- Output: `routing` {`status`, `outcome` (`confident` / `ambiguous` / `none` / `unsupported` / `rejected` / `unavailable`), `capability`, `secondary_capabilities`, `module`, `operation`, `family` (`READ` / `IMPROVE`), `score`, `candidates`, `routing_version`, `structured_rag_mode`}, `skill` {`id`, `label`, `skill_section`}, `context` {`status`, `language`, `direct_response`, `evidence` {`sources`}, `limitations`, `context_budget`, `message`, `failure_code`}, `provider_policy`, `execution_trace` (`router`, `tools`, `routing_passes`, `context_retrievals`), `model_execution` (always not called).
+- `provider_policy`:
+  - `provider_with_context` — answer from `context` (`direct_response` = verified facts; `evidence` = bounded records with refs). Do not call `seo.data_read` / `seo.context_prepare` for the same data; call them only for data the context lacks, and say why.
+  - `answer_from_routing` — SEO-OPS already answered: `context.status` `clarification` (ask the user the question in `direct_response`), `guidance`, `out_of_scope`, `not_answerable` or `web_confirmation_required` (the action needs confirmation in the SEO-OPS web Agent). Relay it; do not work around it with other tools.
+  - `provider_without_context` — the router was unavailable; use the tools yourself as described in §5.
+
 ### `seo.dataset_export` (`seo:analysis:read`)
 - Input: `site_id`, `status` (omit = every status; the manifest records `filters.status`, `filters.stored_statuses` and `filters.source`), `limit` (capped by the server row cap).
 - Output: `dataset` {`id`, `schema`, `site_ref`, `filters`, `projection`, `requested`, `row_limit`, `matched_total`, `exported`, `omitted`, `truncated`, `preview_count`, `preview`, `sha256`, `size_bytes`, `expires_at`, `next_tool`}.
@@ -114,7 +124,7 @@ Optional shortcut. SEO-OPS Structured RAG reads the question, plans several reso
 ## 5. Analysis workflow
 
 1. Identify the site, the question type and the entities the user named (current message wins over earlier turns when the user changes the subject).
-2. Plan the minimum set of resources (usually 1–4 `seo.data_read` calls). Prefer specific parameters (`article_ref`, `topic_ref`, `query`, `task`) over large generic lists.
+2. Route with `seo.intent_route` (or use the routed context your client gave you). Only when it returns `provider_without_context`, or the context lacks data you need, plan the minimum set of resources (usually 1–4 `seo.data_read` calls). Prefer specific parameters (`article_ref`, `topic_ref`, `query`, `task`) over large generic lists.
 3. Read, then check sufficiency: totals vs `delivered_count`, limitations, universe counts. Fetch more only if the answer depends on it (next `offset`/`page`, another resource, dataset for > 100 rows).
 4. Analyse with your own model. Separate **facts from SEO-OPS** (with refs) from **your recommendations**.
 5. Report in the user's language: short answer first, evidence table or list with refs, limitations, recommended next actions.

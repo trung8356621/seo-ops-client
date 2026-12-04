@@ -51,6 +51,7 @@ final class ExternalAgentToolNaming
         'seo.context_prepare',
         'seo.dataset_export',
         'seo.dataset_read',
+        'seo.intent_route',
     ];
 
     public static function styleFromRequest(Request $request): string

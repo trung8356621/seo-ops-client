@@ -7,6 +7,7 @@ namespace App\Api\ExternalAgent;
 use App\Api\ExternalAgent\Contracts\ExternalAgentObjectDataProvider;
 use App\Api\ExternalAgent\Contracts\ExternalAgentPromptMcpProvider;
 use App\Api\ExternalAgent\Contracts\ExternalAgentResultWriteProvider;
+use App\Api\ExternalAgent\Contracts\ExternalAgentIntentRouteProvider;
 use App\Api\ExternalAgent\Contracts\ExternalAgentSeoAnalysisProvider;
 use App\Api\ExternalAgent\Middleware\AuthenticateExternalAgent;
 use Illuminate\Http\JsonResponse;
@@ -17,7 +18,8 @@ use Throwable;
 /**
  * External Agent MCP endpoint (HTTP + JSON-RPC 2.0): connection.ping, prompt.get, project.object_info,
  * project.object_item, article.single, prompt.step_input, article.result_write, project.item_skip, and the
- * read-only SEO Analysis tools seo.site_list, seo.data_read, seo.context_prepare, seo.dataset_export, seo.dataset_read.
+ * read-only SEO Analysis tools seo.site_list, seo.data_read, seo.context_prepare, seo.dataset_export, seo.dataset_read
+ * and seo.intent_route (R-1: Semantic Router -> implicit skill -> context, no model).
  * Business logic lives in the addon providers bound to the ExternalAgent*Provider contracts.
  *
  * Tool names are canonical (dotted) by default. Native runtimes that reject dots opt in to dot-free aliases with
@@ -154,7 +156,7 @@ final class ExternalAgentMcpController
     }
 
     /** @var list<string> */
-    private const SEO_ANALYSIS_TOOLS = ['seo.site_list', 'seo.data_read', 'seo.context_prepare', 'seo.dataset_export', 'seo.dataset_read'];
+    private const SEO_ANALYSIS_TOOLS = ['seo.site_list', 'seo.data_read', 'seo.context_prepare', 'seo.dataset_export', 'seo.dataset_read', 'seo.intent_route'];
 
     /**
      * Read-only SEO Analysis tools (scope seo:analysis:read); business logic lives in the bound addon provider.
@@ -166,13 +168,15 @@ final class ExternalAgentMcpController
         if (! $context->hasScope(ExternalAgentScopeCatalog::SCOPE_SEO_ANALYSIS_READ)) {
             return $this->denyScope($id, $context, ExternalAgentScopeCatalog::SCOPE_SEO_ANALYSIS_READ);
         }
-        if (! app()->bound(ExternalAgentSeoAnalysisProvider::class)) {
+        if (! app()->bound(ExternalAgentSeoAnalysisProvider::class)
+            || ($toolName === 'seo.intent_route' && ! app()->bound(ExternalAgentIntentRouteProvider::class))) {
             return $this->rpcError($id, -32002, 'SEO Analysis MCP provider is not available.', 503);
         }
 
         $provider = app(ExternalAgentSeoAnalysisProvider::class);
         try {
             $result = match ($toolName) {
+                'seo.intent_route' => app(ExternalAgentIntentRouteProvider::class)->routeIntent($context, $arguments),
                 'seo.site_list' => $provider->listSites($context),
                 'seo.data_read' => $provider->readData($context, $arguments),
                 'seo.context_prepare' => $provider->prepareContext($context, $arguments),
@@ -826,9 +830,40 @@ final class ExternalAgentMcpController
         if ($context->hasScope(ExternalAgentScopeCatalog::SCOPE_SEO_ANALYSIS_READ)
             && app()->bound(ExternalAgentSeoAnalysisProvider::class)) {
             array_push($tools, ...$this->seoAnalysisToolDefinitions());
+            if (app()->bound(ExternalAgentIntentRouteProvider::class)) {
+                $tools[] = $this->intentRouteToolDefinition();
+            }
         }
 
         return $tools;
+    }
+
+    /** @return array<string, mixed> */
+    private function intentRouteToolDefinition(): array
+    {
+        return [
+            'name' => 'seo.intent_route',
+            'description' => 'Read-only. SEO-OPS Semantic Router for one site question, the same routing the SEO-OPS Agent uses: returns routing (capability, module, candidates), the implicit skill, the prepared context (evidence or a verified direct response, or a clarification) and provider_policy. No AI model is called and no confirmation-gated action runs. When provider_policy is provider_with_context, answer from context and do not fetch the same data again.',
+            'inputSchema' => [
+                'type' => 'object',
+                'properties' => [
+                    'site_id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Website ID. Optional when the connection is scoped to one site.'],
+                    'question' => ['type' => 'string', 'description' => 'The user question (current message, max 2000 characters).'],
+                    'history' => [
+                        'type' => 'array',
+                        'description' => 'Optional last turns (max 6) for references such as "nhóm đó"; never treated as evidence.',
+                        'items' => [
+                            'type' => 'object',
+                            'properties' => ['role' => ['type' => 'string', 'enum' => ['user', 'assistant']], 'content' => ['type' => 'string']],
+                            'required' => ['role', 'content'],
+                        ],
+                    ],
+                    'include_evidence' => ['type' => 'boolean', 'description' => 'Return the evidence records (default true).'],
+                ],
+                'required' => ['question'],
+                'additionalProperties' => false,
+            ],
+        ];
     }
 
     /**

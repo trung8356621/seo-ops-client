@@ -57,7 +57,7 @@ Module boundaries:
 
 For every request from the user:
 
-1. **Detect intent.** Decide what the user wants (check connection, generate, continue, regenerate, audit, …) and which module in the registry covers it.
+1. **Detect intent.** Decide what the user wants (check connection, generate, continue, regenerate, audit, …) and which module in the registry covers it. For SEO analysis questions the intent, implicit skill and context come from SEO-OPS itself (`seo.intent_route`, see `seo-analysis/SKILL.md`); if your client already supplied that routed context, use it instead of routing again.
 2. **Open the module function table**: `<module>/README.md`. Pick exactly one function row; the row names the task prompt file. Read only the module(s) the request needs.
 3. **Read the module Skill**: `<module>/SKILL.md`. It defines the MCP connection, scopes, tool contract, workflows, idempotency, error handling and security rules. Task prompts rely on it.
 4. **Read the task prompt** named in the function row (for example `content-project/generator-bymonth.md`).

@@ -82,7 +82,7 @@ final class ExternalAgentSeoAnalysisMcpTest extends TestCase
         $key = $this->key(['seo:analysis:read']);
         $names = array_column($this->rpc($key, 'tools/list')->json('result.tools'), 'name');
         sort($names);
-        self::assertSame(['connection.ping', 'seo.context_prepare', 'seo.data_read', 'seo.dataset_export', 'seo.dataset_read', 'seo.site_list'], $names);
+        self::assertSame(['connection.ping', 'seo.context_prepare', 'seo.data_read', 'seo.dataset_export', 'seo.dataset_read', 'seo.intent_route', 'seo.site_list'], $names);
 
         $sites = $this->payload($this->tool($key, 'seo.site_list'));
         self::assertSame([301, 302], array_column($sites['sites'], 'site_id'));
@@ -254,7 +254,7 @@ final class ExternalAgentSeoAnalysisMcpTest extends TestCase
                 : $this->postJson('/api/v1/external-agent/mcp?tool_names=native', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list', 'params' => []], ['Authorization' => 'Bearer '.$key])->json('result.tools');
             $names = array_column($native, 'name');
             sort($names);
-            self::assertSame(['connection_ping', 'seo_context_prepare', 'seo_data_read', 'seo_dataset_export', 'seo_dataset_read', 'seo_site_list'], $names);
+            self::assertSame(['connection_ping', 'seo_context_prepare', 'seo_data_read', 'seo_dataset_export', 'seo_dataset_read', 'seo_intent_route', 'seo_site_list'], $names);
             foreach ($native as $j => $tool) {
                 self::assertMatchesRegularExpression('/^[a-zA-Z0-9_-]{1,64}$/', $tool['name']);
                 // agy prefixes "mcp_<server>_": the longest alias must still fit 64 characters with a short server name.
