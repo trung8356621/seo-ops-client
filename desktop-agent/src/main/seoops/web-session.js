@@ -31,14 +31,24 @@ function csrfTokenFor(baseUrl) {
   };
 }
 
+/** The one sign-in window that may be open (B-34): repeated clicks focus it instead of opening another. */
+let activeLogin = null;
+
 /**
  * Opens the SEO-OPS login page in a modal window on the dedicated partition. Navigation is limited to the
  * SEO-OPS origin; other links open in the system browser. Resolves with the final availability once the
- * user is signed in (window closes itself) or closes the window.
+ * user is signed in (window closes itself) or closes the window. Only one login window exists at a time:
+ * while it is open, further calls focus it and share its result.
  */
 function login({ baseUrl, parent, isSignedIn }) {
+  if (activeLogin && !activeLogin.window.isDestroyed()) {
+    if (activeLogin.window.isMinimized()) activeLogin.window.restore();
+    activeLogin.window.focus();
+    return activeLogin.promise;
+  }
   const base = new URL(baseUrl);
-  return new Promise((resolve) => {
+  const entry = { window: null, promise: null };
+  entry.promise = new Promise((resolve) => {
     const w = new BrowserWindow({
       parent: parent || undefined,
       modal: !!parent,
@@ -48,10 +58,12 @@ function login({ baseUrl, parent, isSignedIn }) {
       autoHideMenuBar: true,
       webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, spellcheck: false },
     });
+    entry.window = w;
     let done = false;
     const finish = async () => {
       if (done) return;
       done = true;
+      if (activeLogin === entry) activeLogin = null;
       resolve(await isSignedIn().catch(() => false));
     };
     const guard = (e, url) => {
@@ -73,6 +85,8 @@ function login({ baseUrl, parent, isSignedIn }) {
     w.on('closed', finish);
     w.loadURL(new URL('/login', base).toString());
   });
+  activeLogin = entry;
+  return entry.promise;
 }
 
 async function logout(baseUrl) {
