@@ -4,7 +4,7 @@
     "scripts": {
         "dev": "vite",
         "build": "npm run build:all",
-        "build:all": "npm run build:core && npm run build:code-editor && npm run build:editor && npm run build:media && npm run build:seo && npm run build:search && npm run build:projects && npm run build:support && npm run build:agent",
+        "build:all": "npm run build:core && npm run build:code-editor && npm run build:editor && npm run build:media && npm run build:seo && npm run build:search && npm run build:projects && npm run build:support",
         "build:core": "vite build",
         "build:code-editor": "vite build --config vite.code-editor.config.js",
         "build:editor": "vite build --config vite.article-editor.config.js",
@@ -13,7 +13,6 @@
         "build:search": "vite build --config vite.search-intelligence.config.js",
         "build:projects": "vite build --config vite.content-projects.config.js",
         "build:support": "vite build --config vite.support.config.js",
-        "build:agent": "vite build --config vite.agent.config.js",
         "dev:seeding": "npm --prefix addons/seeding run dev",
         "build:seeding": "npm --prefix addons/seeding run build",
         "dev:topical-map": "npm --prefix addons/search-intelligence run dev",

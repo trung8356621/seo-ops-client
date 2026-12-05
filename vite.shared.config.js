@@ -33,7 +33,6 @@ export function createViteConfig({ input, buildDirectory = 'build', reactPlugin 
                 '@search-intel-addon': path.resolve(import.meta.dirname, 'addons/search-intelligence/resources/js'),
                 '@ai-prompt-addon': path.resolve(import.meta.dirname, 'addons/ai-prompt/resources/js'),
                 '@agent-addon': path.resolve(import.meta.dirname, 'addons/agent/resources/js'),
-                '@agent-runtime': path.resolve(import.meta.dirname, 'addons/agent-runtime/resources/js'),
                 '@client-core': path.resolve(import.meta.dirname, 'resources/js/client-core'),
                 react: path.resolve(import.meta.dirname, 'node_modules/react'),
                 'react-dom': path.resolve(import.meta.dirname, 'node_modules/react-dom'),
