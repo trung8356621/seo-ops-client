@@ -428,7 +428,8 @@ final class KeywordAndProjectTaskContractTest extends TransferDatabaseTestCase
         self::assertSame('long', $importedTaskA->content_length_override);
         self::assertSame(2500, (int) $importedTaskA->content_length_target_words);
         self::assertSame('best_quality', $importedTaskA->generation_mode_override);
-        self::assertSame(99, (int) $importedTaskA->model_override_id);
+        // F08: source catalog id 99 has no portable identity on the target → never reused.
+        self::assertNull($importedTaskA->model_override_id, 'AI model override must not copy a catalog-local source id');
         self::assertSame('required', $importedTaskA->model_override_mode);
         self::assertSame('user', $importedTaskA->title_protection);
         self::assertTrue((bool) $importedTaskA->review_checkpoint_enabled);

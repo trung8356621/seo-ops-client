@@ -80,6 +80,8 @@ final class ArticleMetaDataset extends BaseDataset
             }
             $meta->save();
             $refMap->trackCreated($this->key(), (int) $meta->id);
+            // F14: every imported row is mapped so slice retries are idempotent.
+            $refMap->set($ref, 'article_meta', (int) $meta->id);
 
             $run->recordImported('article_meta', $ref, $partFile, $recordIndex);
         } catch (\Throwable $e) {

@@ -250,7 +250,7 @@ final class InstallationStateManager
             }
 
             $host = (string) ($connConfig['host'] ?? '127.0.0.1');
-            $port = (int) ($connConfig['port'] ?? 3306);
+            $port = (int) ($connConfig['port'] ?? ($driver === 'pgsql' ? 5432 : 3306));
             $db = (string) ($connConfig['database'] ?? '');
             $user = (string) ($connConfig['username'] ?? 'root');
             $pass = (string) ($connConfig['password'] ?? '');
@@ -259,7 +259,9 @@ final class InstallationStateManager
                 return false;
             }
 
-            $dsn = "mysql:host={$host};port={$port};dbname={$db};charset=utf8mb4";
+            $dsn = $driver === 'pgsql'
+                ? "pgsql:host={$host};port={$port};dbname={$db};connect_timeout=2"
+                : "mysql:host={$host};port={$port};dbname={$db};charset=utf8mb4";
             $pdo = new PDO($dsn, $user, $pass, [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_TIMEOUT => 2,

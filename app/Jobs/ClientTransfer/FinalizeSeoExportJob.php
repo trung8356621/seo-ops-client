@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Jobs\ClientTransfer;
 
 use App\Models\ClientTransferRun;
+use App\Services\ClientTransfer\Manifest\TransferSourceInfo;
+use Carbon\CarbonImmutable;
 use App\Services\ClientTransfer\Manifest\DatasetManifest;
 use App\Services\ClientTransfer\Manifest\TransferManifest;
 use App\Services\ClientTransfer\Support\ZipArchiveManager;
@@ -17,6 +19,11 @@ use Illuminate\Queue\SerializesModels;
 final class FinalizeSeoExportJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    /** F17: explicit limits below queue retry_after (1200s); not retried automatically. */
+    public int $timeout = 900;
+
+    public int $tries = 1;
 
     public function __construct(public readonly string $runId)
     {
@@ -52,11 +59,11 @@ final class FinalizeSeoExportJob implements ShouldQueue
             format: TransferManifest::FORMAT,
             formatVersion: TransferManifest::CURRENT_VERSION,
             exportedAt: date('c'),
-            source: [
-                'app_version' => '1.0.0',
-                'database_driver' => config('database.default', 'mysql'),
-                'media_stats' => $mediaManifestData['stats'] ?? null,
-            ],
+            source: TransferSourceInfo::build(
+                $run->started_at !== null ? CarbonImmutable::parse((string) $run->started_at) : null,
+                $mediaManifestData['stats'] ?? null,
+                (array) ($state['watermarks'] ?? []),
+            ),
             datasets: $datasetManifests,
             media: $mediaManifestData,
         );

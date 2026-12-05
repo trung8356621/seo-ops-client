@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Api\ExternalAgent;
+
+use App\Models\ExternalAgentConnection;
+
+/**
+ * Request-scoped External Agent auth context (set by AuthenticateExternalAgent).
+ */
+final class ExternalAgentContext
+{
+    public function __construct(
+        public readonly ExternalAgentConnection $connection,
+        public readonly ?int $requestedSiteId = null,
+    ) {}
+
+    public function connectionId(): int
+    {
+        return (int) $this->connection->id;
+    }
+
+    public function connectionName(): string
+    {
+        return (string) $this->connection->name;
+    }
+
+    public function accountOwnerId(): ?int
+    {
+        return $this->connection->account_owner_id;
+    }
+
+    public function scopedSiteId(): ?int
+    {
+        return $this->connection->site_id;
+    }
+
+    public function effectiveSiteId(): ?int
+    {
+        return $this->requestedSiteId ?? $this->connection->site_id;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function scopes(): array
+    {
+        return $this->connection->scopeList();
+    }
+
+    public function hasScope(string $scope): bool
+    {
+        return $this->connection->hasScope($scope);
+    }
+
+    public function isReadOnly(): bool
+    {
+        return $this->connection->isReadOnly();
+    }
+}

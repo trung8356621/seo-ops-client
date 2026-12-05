@@ -13,8 +13,15 @@ final class LegacyFlatJsonIdListSqlTest extends TestCase
     {
         $this->assertSame(
             'FIND_IN_SET(?, REPLACE(REPLACE(REPLACE(`meta_value`, " ", ""), "[", ""), "]", "")) > 0',
-            LegacyFlatJsonIdListSql::contains(),
+            LegacyFlatJsonIdListSql::contains('?', 'mysql'),
         );
-        $this->assertStringContainsString('FIND_IN_SET(list_wal.wp_post_id,', LegacyFlatJsonIdListSql::contains('list_wal.wp_post_id'));
+        $this->assertStringContainsString('FIND_IN_SET(list_wal.wp_post_id,', LegacyFlatJsonIdListSql::contains('list_wal.wp_post_id', 'mysql'));
+    }
+
+    public function test_contains_uses_exact_list_elements_on_pgsql(): void
+    {
+        $sql = LegacyFlatJsonIdListSql::contains('list_wal.wp_post_id', 'pgsql');
+        $this->assertStringContainsString('(list_wal.wp_post_id)::text = ANY(string_to_array(', $sql);
+        $this->assertStringNotContainsString('LIKE', $sql);
     }
 }

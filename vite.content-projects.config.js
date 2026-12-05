@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
 import { createViteConfig } from './vite.shared.config.js';
 
 export default defineConfig(createViteConfig({
@@ -14,4 +15,7 @@ export default defineConfig(createViteConfig({
         'addons/content/resources/js/article-execution-history.jsx',
     ],
     buildDirectory: 'build-projects',
+    // task-builder.css / automation-workflow-*.css use `@import 'tailwindcss'` + `@source`:
+    // without the Tailwind plugin their utilities (node width, port offsets) are not emitted.
+    additionalPlugins: [tailwindcss()],
 }));

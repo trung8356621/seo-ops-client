@@ -1,0 +1,52 @@
+# Real MySQL test lane (reference for PG parity): throwaway mysql:8.4 (tmpfs, no published
+# port) plus a PHPUnit runner. The lab PHP image has no pdo_mysql, so the runner compiles it
+# into its own throwaway container. Databases are *_test (TestDatabaseGuard). Use scripts/mysql-lane.sh.
+name: seo-ops-mysqllane
+
+services:
+  mysql:
+    image: mysql:8.4
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_ROOT_PASSWORD: lane_throwaway
+      MYSQL_DATABASE: lane_core_test
+    tmpfs: [/var/lib/mysql]
+    networks: [lane]
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -uroot -plane_throwaway -e 'select 1' lane_core_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+
+  runner:
+    image: seo-ops-lab-php:dev
+    working_dir: /srv/seo-ops-lab
+    environment:
+      MYSQL_LANE: "1"
+      MYSQL_LANE_HOST: mysql
+      MYSQL_LANE_PORT: "3306"
+      MYSQL_LANE_USER: root
+      MYSQL_LANE_PASSWORD: lane_throwaway
+      MYSQL_LANE_CORE_DB: lane_core_test
+      MYSQL_LANE_SEO_DB: lane_seo_test
+    volumes:
+      - ../..:/srv/seo-ops-lab
+      - ../../../omnichannel-addons:/srv/omnichannel-addons
+      - ../../../omnichannel-addons:/srv/seo-ops-lab/addons
+      - ${SOCIAL_AUTOMATION_ADDON_DIR:-../../../../work-app/new/seo-ops-addons-rpa}:/srv/omnichannel-addons/social-automation
+      - ${SOCIAL_AUTOMATION_ADDON_DIR:-../../../../work-app/new/seo-ops-addons-rpa}:/srv/seo-ops-lab/addons/social-automation
+      - lab_vendor:/srv/seo-ops-lab/vendor
+      - lane_storage:/srv/seo-ops-lab/storage
+      - lane_bootstrap_cache:/srv/seo-ops-lab/bootstrap/cache
+      - ./env/app.env.blank:/srv/seo-ops-lab/.env:ro
+    networks: [lane]
+    depends_on: { mysql: { condition: service_healthy } }
+
+networks:
+  lane: {}
+
+volumes:
+  lab_vendor:
+    name: seo-ops-lab-vendor
+  lane_storage:
+  lane_bootstrap_cache:

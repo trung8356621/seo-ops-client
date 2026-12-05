@@ -56,6 +56,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(\App\Core\Mail\SmtpSettings::class);
         $this->registerInterventionImageManager();
         $this->app->bind(FilamentLogoutResponse::class, CanonicalLogoutResponse::class);
+        // TextColumn::make() resolves through the container: every ->searchable() text column
+        // gets MySQL-unicode_ci-equivalent (accent-insensitive) search on PostgreSQL too.
+        $this->app->bind(
+            \Filament\Tables\Columns\TextColumn::class,
+            \App\Filament\Tables\Columns\AccentInsensitiveTextColumn::class,
+        );
 
         // Panel providers need early registration (Filament). Discover from filesystem
         // manifests marked register_early — Core never hard-codes business addon classes.

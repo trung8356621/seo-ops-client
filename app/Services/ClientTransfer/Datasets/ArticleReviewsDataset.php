@@ -93,6 +93,8 @@ final class ArticleReviewsDataset extends BaseDataset
             }
             $review->save();
             $refMap->trackCreated($this->key(), (int) $review->id);
+            // F14: every imported row is mapped so slice retries are idempotent.
+            $refMap->set($ref, 'review', (int) $review->id);
 
             $run->recordImported('article_reviews', $ref, $partFile, $recordIndex);
         } catch (\Throwable $e) {

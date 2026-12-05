@@ -10,6 +10,7 @@ use App\Services\ClientTransfer\Exceptions\FatalImportException;
 use App\Services\ClientTransfer\Logging\ImportRun;
 use App\Services\ClientTransfer\Manifest\TransferManifest;
 use App\Services\ClientTransfer\Support\BlobManager;
+use App\Services\ClientTransfer\Support\RecordImportExecutor;
 use App\Services\ClientTransfer\Support\ReferenceMap;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -20,6 +21,15 @@ use Illuminate\Queue\SerializesModels;
 final class ImportDatasetSliceJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    /**
+     * F17: explicit limits. Keep timeout < queue retry_after (config/queue.php) so a slow
+     * slice is never handed to a second worker while the first is still running.
+     * One attempt: a failed slice marks the run failed and is resumed/rolled back explicitly.
+     */
+    public int $timeout = 900;
+
+    public int $tries = 1;
 
     public function __construct(
         public readonly string $runId,
@@ -65,6 +75,7 @@ final class ImportDatasetSliceJob implements ShouldQueue
         $refMap = new ReferenceMap($this->runId);
         $importRun = new ImportRun($this->runId, $refMap);
         $blobs = new BlobManager($stagingDir.DIRECTORY_SEPARATOR.'content'.DIRECTORY_SEPARATOR.'blobs');
+        $executor = new RecordImportExecutor($refMap, $importRun);
 
         $handle = fopen($partPath, 'rb');
         if ($handle === false) {
@@ -102,23 +113,8 @@ final class ImportDatasetSliceJob implements ShouldQueue
                     continue;
                 }
 
-                $recordRef = (string) ($record['ref'] ?? ($record['_ref'] ?? ''));
-
-                // Idempotency: skip if already imported
-                if ($recordRef !== '' && $refMap->hasImported($recordRef)) {
-                    $recordsInSlice++;
-
-                    continue;
-                }
-
-                $dataset->importRecord(
-                    record: $record,
-                    refMap: $refMap,
-                    run: $importRun,
-                    blobs: $blobs,
-                    partFile: $part->file,
-                    recordIndex: $lineRecordIndex,
-                );
+                // Exactly-once per record: business-DB ledger + per-record transaction (F14/F18).
+                $executor->import($dataset, $record, $blobs, $part->file, $lineRecordIndex);
 
                 $recordsInSlice++;
             }

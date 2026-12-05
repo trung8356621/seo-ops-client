@@ -1,0 +1,53 @@
+# Real PostgreSQL test lane: throwaway pgvector engine (tmpfs, no published port) plus a
+# PHPUnit runner. Databases are *_test so TestDatabaseGuard accepts them. Use scripts/pg-lane.sh.
+name: seo-ops-pglane
+
+services:
+  pg:
+    image: pgvector/pgvector:0.8.0-pg16
+    environment:
+      POSTGRES_USER: lane
+      POSTGRES_PASSWORD: lane_throwaway
+      POSTGRES_DB: lane_core_test
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale-provider=icu --icu-locale=und"
+    tmpfs: [/var/lib/postgresql/data]
+    networks: [lane]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U lane -d lane_core_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  runner:
+    image: seo-ops-lab-php:dev
+    working_dir: /srv/seo-ops-lab
+    environment:
+      PG_LANE: "1"
+      PG_LANE_HOST: pg
+      PG_LANE_PORT: "5432"
+      PG_LANE_USER: lane
+      PG_LANE_PASSWORD: lane_throwaway
+      PG_LANE_CORE_DB: lane_core_test
+      PG_LANE_SEO_DB: lane_seo_test
+      PGPASSWORD: lane_throwaway
+    volumes:
+      - ../..:/srv/seo-ops-lab
+      - ../../../omnichannel-addons:/srv/omnichannel-addons
+      - ../../../omnichannel-addons:/srv/seo-ops-lab/addons
+      - ${SOCIAL_AUTOMATION_ADDON_DIR:-../../../../work-app/new/seo-ops-addons-rpa}:/srv/omnichannel-addons/social-automation
+      - ${SOCIAL_AUTOMATION_ADDON_DIR:-../../../../work-app/new/seo-ops-addons-rpa}:/srv/seo-ops-lab/addons/social-automation
+      - lab_vendor:/srv/seo-ops-lab/vendor
+      - lane_storage:/srv/seo-ops-lab/storage
+      - lane_bootstrap_cache:/srv/seo-ops-lab/bootstrap/cache
+      - ./env/app.env.blank:/srv/seo-ops-lab/.env:ro
+    networks: [lane]
+    depends_on: { pg: { condition: service_healthy } }
+
+networks:
+  lane: {}
+
+volumes:
+  lab_vendor:
+    name: seo-ops-lab-vendor
+  lane_storage:
+  lane_bootstrap_cache:

@@ -18,6 +18,11 @@ final class RollbackSeoImportJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** F17: explicit limits below queue retry_after (1200s); not retried automatically. */
+    public int $timeout = 900;
+
+    public int $tries = 1;
+
     private const CHUNK_SIZE = 500;
 
     public function __construct(public readonly string $runId)
@@ -51,6 +56,18 @@ final class RollbackSeoImportJob implements ShouldQueue
                     }
                     $refMap->removeCreatedRecords(array_column($records, 'id'));
                 } while (count($records) === self::CHUNK_SIZE);
+            }
+
+            // Exactly-once ledger rows (and remap markers) of this run, per business connection.
+            $ledger = new \App\Services\ClientTransfer\Support\TransferLedger($this->runId);
+            $connections = [];
+            foreach ($datasets as $dataset) {
+                if ($dataset instanceof \App\Services\ClientTransfer\Datasets\BaseDataset) {
+                    $connections[$dataset->businessConnection() ?? '__default__'] = $dataset->businessConnection();
+                }
+            }
+            foreach ($connections as $connection) {
+                $ledger->purgeRun($connection);
             }
 
             $retryPath = (string) ($run->retry_package_path ?? '');

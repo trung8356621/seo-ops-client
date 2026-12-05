@@ -9,6 +9,7 @@ use App\Models\SiteService;
 use App\Services\ClientTransfer\Logging\ImportRun;
 use App\Services\ClientTransfer\Support\BlobManager;
 use App\Services\ClientTransfer\Support\ReferenceMap;
+use App\Services\ClientTransfer\Support\TransferSecretPolicy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 
@@ -41,7 +42,7 @@ final class SiteServicesDataset extends BaseDataset
             return null;
         }
 
-        $sanitizedSettings = $this->sanitizeSettings((array) ($row->settings ?? []));
+        $sanitizedSettings = TransferSecretPolicy::stripSecretSettings((array) ($row->settings ?? []));
 
         return [
             'ref' => 'site_service:'.$row->id,
@@ -72,29 +73,55 @@ final class SiteServicesDataset extends BaseDataset
             return;
         }
 
-        $siteId = null;
-        if (! empty($record['site_ref'])) {
-            $siteId = $refMap->get((string) $record['site_ref']);
+        $siteRef = (string) ($record['site_ref'] ?? '');
+        $userRef = (string) ($record['user_ref'] ?? '');
+        $siteId = $siteRef !== '' ? $refMap->get($siteRef) : null;
+        $userId = $userRef !== '' ? $refMap->get($userRef) : null;
+
+        // F06: a declared scope that cannot be mapped must never widen the match to
+        // "any site_service with this service_id" (that overwrote other sites' settings).
+        if ($siteRef !== '' && $siteId === null) {
+            $run->recordWarning('site_services', $ref, "Missing site dependency [{$siteRef}]; site service skipped.", $partFile, $recordIndex, isMissingRef: true);
+
+            return;
+        }
+        if ($siteRef === '' && $userRef !== '' && $userId === null) {
+            $run->recordWarning('site_services', $ref, "Missing user dependency [{$userRef}]; user-bound service skipped.", $partFile, $recordIndex, isMissingRef: true);
+
+            return;
+        }
+        if ($siteRef === '' && $userRef === '') {
+            $run->recordWarning('site_services', $ref, 'Site service has neither site nor user scope; skipped.', $partFile, $recordIndex);
+
+            return;
         }
 
-        $userId = null;
-        if (! empty($record['user_ref'])) {
-            $userId = $refMap->get((string) $record['user_ref']);
-        }
+        $settings = TransferSecretPolicy::stripSecretSettings((array) ($record['settings'] ?? []));
 
         try {
             $existing = SiteService::query()
                 ->where('service_id', $service->id)
-                ->when($siteId !== null, fn ($q) => $q->where('site_id', $siteId))
+                ->when(
+                    $siteId !== null,
+                    fn ($q) => $q->where('site_id', $siteId),
+                    fn ($q) => $q->whereNull('site_id')->where('user_id', $userId),
+                )
                 ->first();
 
             if ($existing instanceof SiteService) {
+                // F07: journal the previous state so rollback restores the pre-existing row.
+                $refMap->trackCreated($this->key(), (int) $existing->id, [
+                    'kind' => 'merged_site_service',
+                    'previous_status' => $existing->status,
+                    'previous_settings' => (array) ($existing->settings ?? []),
+                ]);
                 $existing->status = (string) ($record['status'] ?? 'active');
-                if (! empty($record['settings'])) {
-                    $existing->settings = array_merge((array) ($existing->settings ?? []), (array) $record['settings']);
+                if ($settings !== []) {
+                    $existing->settings = array_merge((array) ($existing->settings ?? []), $settings);
                 }
                 $existing->save();
                 $refMap->set($ref, 'site_service', (int) $existing->id);
+                $run->recordWarning('site_services', $ref, "MERGED_EXISTING_SITE_SERVICE: merged into target site service [{$existing->id}].", $partFile, $recordIndex);
                 $run->recordImported('site_services', $ref, $partFile, $recordIndex);
 
                 return;
@@ -106,7 +133,7 @@ final class SiteServicesDataset extends BaseDataset
             $siteService->service_id = (int) $service->id;
             $siteService->bound_type = (string) ($record['bound_type'] ?? 'site');
             $siteService->status = (string) ($record['status'] ?? 'active');
-            $siteService->settings = (array) ($record['settings'] ?? []);
+            $siteService->settings = $settings;
             $siteService->save();
             $refMap->trackCreated($this->key(), (int) $siteService->id);
 
@@ -117,30 +144,17 @@ final class SiteServicesDataset extends BaseDataset
         }
     }
 
-    /**
-     * @param  array<string, mixed>  $settings
-     * @return array<string, mixed>
-     */
-    private function sanitizeSettings(array $settings): array
+    public function rollbackImportedRecord(string $targetKey, array $context = []): void
     {
-        $sanitized = [];
-        $secretKeyPatterns = ['password', 'secret', 'token', 'key', 'auth'];
+        if (($context['kind'] ?? null) === 'merged_site_service') {
+            SiteService::query()->whereKey($targetKey)->update([
+                'status' => $context['previous_status'] ?? 'active',
+                'settings' => json_encode((array) ($context['previous_settings'] ?? []), JSON_UNESCAPED_UNICODE),
+            ]);
 
-        foreach ($settings as $key => $value) {
-            $lower = strtolower($key);
-            $isSecret = false;
-            foreach ($secretKeyPatterns as $pattern) {
-                if (str_contains($lower, $pattern)) {
-                    $isSecret = true;
-                    break;
-                }
-            }
-
-            if (! $isSecret) {
-                $sanitized[$key] = is_array($value) ? $this->sanitizeSettings($value) : $value;
-            }
+            return;
         }
 
-        return $sanitized;
+        parent::rollbackImportedRecord($targetKey, $context);
     }
 }

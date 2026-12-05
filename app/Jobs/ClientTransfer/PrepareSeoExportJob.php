@@ -16,6 +16,11 @@ final class PrepareSeoExportJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** F17: explicit limits below queue retry_after (1200s); not retried automatically. */
+    public int $timeout = 900;
+
+    public int $tries = 1;
+
     public function __construct(public readonly string $runId)
     {
         $this->onQueue('client-transfer');
@@ -45,6 +50,8 @@ final class PrepareSeoExportJob implements ShouldQueue
             json_encode([
                 'dataset_manifests' => [],
                 'counts' => [],
+                // F19: per-dataset high-water marks taken before any slice runs.
+                'watermarks' => array_combine($datasetKeys, array_map(static fn ($d): ?int => $d->currentExportWatermark(), $sortedDatasets)),
             ], JSON_PRETTY_PRINT)
         );
 

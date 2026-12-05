@@ -84,6 +84,8 @@ final class PublishingArticleStatesDataset extends BaseDataset
             }
             $state->save();
             $refMap->trackCreated($this->key(), (int) $state->id);
+            // F14: every imported row is mapped so slice retries are idempotent.
+            $refMap->set($ref, 'pub_state', (int) $state->id);
 
             $run->recordImported('publishing_article_states', $ref, $partFile, $recordIndex);
         } catch (\Throwable $e) {

@@ -1,0 +1,42 @@
+# SEO-OPS lab: Cloudflare Tunnel overlay (lab only, never production).
+#
+#   docker compose --project-directory . -f docker-compose.yml -f docker-compose.tunnel.yml \
+#     --env-file env/lab.env --env-file env/tunnel.env up -d --wait
+#
+# - cloudflared sits on its own `edge` network shared only with `web`: it cannot reach
+#   postgres, app (php-fpm), worker or semantic-api. Nothing new is published on the host.
+# - The tunnel is remotely managed (token). Its public hostname must route to http://web:80,
+#   and a Cloudflare Access application with an allowlist policy MUST cover that hostname
+#   before the tunnel is started (the panel has open self-registration).
+# - env/tunnel.env (gitignored, see env/tunnel.env.example) holds the token and the public URL.
+name: ${COMPOSE_PROJECT_NAME:-seo-ops-lab}
+
+services:
+  cloudflared:
+    image: ${CLOUDFLARED_IMAGE:?pin a cloudflare/cloudflared image tag in env/tunnel.env}
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:20241", "run"]
+    environment:
+      TUNNEL_TOKEN: ${LAB_TUNNEL_TOKEN:?set LAB_TUNNEL_TOKEN in env/tunnel.env}
+    networks: [edge]
+    depends_on:
+      web: { condition: service_healthy }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  web:
+    networks: [lab, edge]
+
+  # An https APP_URL turns on app.force_https: URLs, redirects and Livewire use the public
+  # hostname. While the overlay is up, http://127.0.0.1:8090 redirects to that hostname.
+  app:
+    environment:
+      APP_URL: ${LAB_PUBLIC_URL:?set LAB_PUBLIC_URL (https://...) in env/tunnel.env}
+  worker:
+    environment:
+      APP_URL: ${LAB_PUBLIC_URL:?set LAB_PUBLIC_URL (https://...) in env/tunnel.env}
+
+networks:
+  edge:
+    driver: bridge

@@ -69,6 +69,18 @@ final class LinkMapsDataset extends BaseDataset
         $kwId = $kwRef !== '' ? $refMap->get($kwRef) : null;
         $srcArticleId = $srcArticleRef !== '' ? $refMap->get($srcArticleRef) : null;
         $targetSiteId = ! empty($record['target_site_ref']) ? $refMap->get((string) $record['target_site_ref']) : null;
+        // seo_link_maps.source_article_id is NOT NULL: a link map without its source article is a
+        // missing dependency, rejected before the insert (a failed statement would also abort an
+        // enclosing PostgreSQL transaction).
+        if ($srcArticleId === null || $srcArticleId <= 0) {
+            $run->recordFailed('link_maps', $ref, 'MISSING_DEP', 'Missing source article dependency ['.($srcArticleRef !== '' ? $srcArticleRef : 'none').']', $partFile, $recordIndex, rawRecord: $record);
+
+            return;
+        }
+        // F12: present-but-unmapped optional refs are reported instead of silently becoming NULL.
+        if (! empty($record['target_site_ref']) && $targetSiteId === null) {
+            $run->recordWarning('link_maps', $ref, 'Unresolved target site ['.(string) $record['target_site_ref'].']', $partFile, $recordIndex, isMissingRef: true);
+        }
 
         try {
             $map = new SeoLinkMap;

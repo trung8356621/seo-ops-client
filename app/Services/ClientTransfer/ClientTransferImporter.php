@@ -103,6 +103,7 @@ final class ClientTransferImporter
 
             // Get topologically sorted datasets
             $datasets = $this->registry->sortedDatasets();
+            $executor = new \App\Services\ClientTransfer\Support\RecordImportExecutor($refMap, $run);
 
             // Initialize stats from manifest
             foreach ($manifest->datasets as $dKey => $dManifest) {
@@ -125,14 +126,8 @@ final class ClientTransferImporter
                     }
 
                     foreach (NdjsonPartReader::read($partPath) as $lineIndex => $record) {
-                        $dataset->importRecord(
-                            record: $record,
-                            refMap: $refMap,
-                            run: $run,
-                            blobs: $blobs,
-                            partFile: $part->file,
-                            recordIndex: $lineIndex,
-                        );
+                        // Same idempotency/transaction boundary as the queued flow (F20).
+                        $executor->import($dataset, $record, $blobs, $part->file, $lineIndex);
                     }
                 }
 
@@ -141,10 +136,24 @@ final class ClientTransferImporter
                 }
             }
 
-            // PHASE 7: Resolve deferred references
-            foreach ($datasets as $dataset) {
-                $dataset->resolveDeferred($refMap, $run);
-            }
+            // PHASE 7: Resolve deferred references (single applier shared with the queue flow).
+            $applier = new \App\Services\ClientTransfer\Support\DeferredReferenceApplier;
+            $afterId = 0;
+            do {
+                $chunk = $refMap->getDeferredReferencesChunk($afterId, 500);
+                foreach ($chunk as $item) {
+                    $afterId = (int) $item['id'];
+                    $applier->resolve($item, $refMap, $run);
+                }
+            } while (count($chunk) === 500);
+
+            // PHASE 7b: rewrite internal references inside article content/meta (P0-3/P0-4).
+            $phase = new \App\Services\ClientTransfer\Support\ArticleReferenceRemapPhase($refMap);
+            $beforeId = 0;
+            do {
+                $result = $phase->runChunk($run, $beforeId, 200);
+                $beforeId = $result['next_before_id'];
+            } while ($result['has_more']);
 
             $mediaDataset = $this->registry->get('media');
             if ($mediaDataset instanceof \App\Services\ClientTransfer\Datasets\MediaDataset) {
@@ -163,9 +172,9 @@ final class ClientTransferImporter
                 $destQuarantineZip = $quarantineDir.DIRECTORY_SEPARATOR.$quarantineZipName;
 
                 $retryZipPath = QuarantinePackageBuilder::build($run, $extractDir, $destQuarantineZip, $this->registry);
-            } else {
-                $refMap->cleanup();
             }
+            // F16: the journal (refmap) is always kept so a CLI import can be rolled back
+            // and verified; lab reset / retention removes it.
 
             return [
                 'run_id' => $runId,

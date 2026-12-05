@@ -32,6 +32,19 @@ abstract class TransferDatabaseTestCase extends TestCase
         DB::purge('sqlite');
         DB::purge('omi_seo_ai');
 
+        // Isolate refmap/staging/quarantine files from the developer's real storage.
+        $storageRoot = $this->tempDir.DIRECTORY_SEPARATOR.'storage';
+        mkdir($storageRoot.DIRECTORY_SEPARATOR.'app', 0755, true);
+        $this->app->useStoragePath($storageRoot);
+        config()->set('filesystems.disks.local.root', storage_path('app/private'));
+        \Illuminate\Support\Facades\Storage::forgetDisk('local');
+        // Fail closed: a transfer test must never write into the developer's real storage
+        // (an un-isolated run once replaced storage/app/client-transfer/exports/seo-export-latest.zip).
+        $realStorage = realpath(base_path('storage')) ?: base_path('storage');
+        if (str_starts_with((string) realpath(storage_path()), (string) $realStorage)) {
+            throw new \RuntimeException('ClientTransfer test storage is not isolated from the real storage directory.');
+        }
+
         $publicRoot = $this->tempDir.DIRECTORY_SEPARATOR.'storage_public';
         mkdir($publicRoot, 0755, true);
         config()->set('filesystems.disks.public.root', $publicRoot);

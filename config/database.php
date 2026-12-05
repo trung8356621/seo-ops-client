@@ -2,6 +2,55 @@
 
 use Illuminate\Support\Str;
 
+/*
+ * Builds one logical service connection. Driver: <PREFIX>_DRIVER (core: DB_DRIVER),
+ * default mysql. Service connections inherit core host/port/credentials when unset.
+ */
+$serviceConnection = static function (string $prefix, mixed $database): array {
+    $isCore = $prefix === 'DB';
+    $inherit = static fn (string $key, mixed $default = null): mixed => $isCore
+        ? env('DB_'.$key, $default)
+        : env($prefix.'_'.$key, env('DB_'.$key, $default));
+    $driver = strtolower((string) ($isCore ? env('DB_DRIVER', 'mysql') : env($prefix.'_DRIVER', env('DB_DRIVER', 'mysql'))));
+
+    if ($driver === 'pgsql') {
+        return [
+            'driver' => 'pgsql',
+            'url' => env($isCore ? 'DB_URL' : $prefix.'_URL'),
+            'host' => $inherit('HOST', '127.0.0.1'),
+            'port' => $inherit('PORT', '5432'),
+            'database' => $database,
+            'username' => $inherit('USERNAME', 'postgres'),
+            'password' => $inherit('PASSWORD', ''),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => $inherit('SSLMODE', 'prefer'),
+        ];
+    }
+
+    return [
+        'driver' => $driver,
+        'url' => env($isCore ? 'DB_URL' : $prefix.'_URL'),
+        'host' => $inherit('HOST', '127.0.0.1'),
+        'port' => $inherit('PORT', '3306'),
+        'database' => $database,
+        'username' => $inherit('USERNAME', 'root'),
+        'password' => $inherit('PASSWORD', ''),
+        'unix_socket' => $inherit('SOCKET', ''),
+        'charset' => env('DB_CHARSET', 'utf8mb4'),
+        'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
+        'prefix' => '',
+        'prefix_indexes' => true,
+        'strict' => true,
+        'engine' => null,
+        'options' => extension_loaded('pdo_mysql') ? array_filter([
+            (PHP_VERSION_ID >= 80500 ? \Pdo\Mysql::ATTR_SSL_CA : \PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
+        ]) : [],
+    ];
+};
+
 return [
 
     /*
@@ -55,97 +104,25 @@ return [
             'transaction_mode' => 'DEFERRED',
         ],
 
-        'mysql' => [
-            'driver' => 'mysql',
-            'url' => env('DB_URL'),
-            'host' => env('DB_HOST', '127.0.0.1'),
-            'port' => env('DB_PORT', '3306'),
-            'database' => env('DB_DATABASE', 'laravel'),
-            'username' => env('DB_USERNAME', 'root'),
-            'password' => env('DB_PASSWORD', ''),
-            'unix_socket' => env('DB_SOCKET', ''),
-            'charset' => env('DB_CHARSET', 'utf8mb4'),
-            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
-            'prefix' => '',
-            'prefix_indexes' => true,
-            'strict' => true,
-            'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                (PHP_VERSION_ID >= 80500 ? \Pdo\Mysql::ATTR_SSL_CA : \PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
-        ],
+        // F28: logical connection names (core / SEO / seeding / social automation) are kept;
+        // each one's driver comes from env so the same boundaries run on MySQL or PostgreSQL.
+        'mysql' => $serviceConnection('DB', env('DB_DATABASE', 'laravel')),
 
         /*
         | Fallback SEO addon connection; runtime có thể ghi đè qua SeoDatabaseConnectionService.
         */
-        'omi_seo_ai' => [
-            'driver' => 'mysql',
-            'url' => env('SEO_DB_URL'),
-            'host' => env('SEO_DB_HOST', env('DB_HOST', '127.0.0.1')),
-            'port' => env('SEO_DB_PORT', env('DB_PORT', '3306')),
-            'database' => env('SEO_DB_DATABASE', env('SEO_TEST_DATABASE', 'omi_seo_ai')),
-            'username' => env('SEO_DB_USERNAME', env('DB_USERNAME', 'root')),
-            'password' => env('SEO_DB_PASSWORD', env('DB_PASSWORD', '')),
-            'unix_socket' => env('SEO_DB_SOCKET', env('DB_SOCKET', '')),
-            'charset' => env('DB_CHARSET', 'utf8mb4'),
-            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
-            'prefix' => '',
-            'prefix_indexes' => true,
-            'strict' => true,
-            'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                (PHP_VERSION_ID >= 80500 ? \Pdo\Mysql::ATTR_SSL_CA : \PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
-        ],
+        'omi_seo_ai' => $serviceConnection('SEO_DB', env('SEO_DB_DATABASE', env('SEO_TEST_DATABASE', 'omi_seo_ai'))),
 
         /*
-        | Seeding service DB plane (infrastructure-ready). Business schema deferred —
-        | workspace persistence is localStorage in the current phase.
-        | Physical database name must never fall back to omi_seo_ai.
+        | Seeding service DB plane. Physical database name must never fall back to omi_seo_ai.
         */
-        'omi_seeding' => [
-            'driver' => 'mysql',
-            'url' => env('SEEDING_DB_URL'),
-            'host' => env('SEEDING_DB_HOST', env('DB_HOST', '127.0.0.1')),
-            'port' => env('SEEDING_DB_PORT', env('DB_PORT', '3306')),
-            'database' => env('SEEDING_DB_DATABASE', env('SEEDING_TEST_DATABASE', 'omi_seeding')),
-            'username' => env('SEEDING_DB_USERNAME', env('DB_USERNAME', 'root')),
-            'password' => env('SEEDING_DB_PASSWORD', env('DB_PASSWORD', '')),
-            'unix_socket' => env('SEEDING_DB_SOCKET', env('DB_SOCKET', '')),
-            'charset' => env('DB_CHARSET', 'utf8mb4'),
-            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
-            'prefix' => '',
-            'prefix_indexes' => true,
-            'strict' => true,
-            'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                (PHP_VERSION_ID >= 80500 ? \Pdo\Mysql::ATTR_SSL_CA : \PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
-        ],
+        'omi_seeding' => $serviceConnection('SEEDING_DB', env('SEEDING_DB_DATABASE', env('SEEDING_TEST_DATABASE', 'omi_seeding'))),
 
         /*
         | Social Automation service DB plane (independent peer service).
         | Physical database name must never fall back to omi_seo_ai / omi_seeding.
         */
-        'omi_social_automation' => [
-            'driver' => 'mysql',
-            'url' => env('SOCIAL_AUTOMATION_DB_URL'),
-            'host' => env('SOCIAL_AUTOMATION_DB_HOST', env('DB_HOST', '127.0.0.1')),
-            'port' => env('SOCIAL_AUTOMATION_DB_PORT', env('DB_PORT', '3306')),
-            'database' => env('SOCIAL_AUTOMATION_DB_DATABASE', env('SOCIAL_AUTOMATION_TEST_DATABASE', 'omi_social_automation')),
-            'username' => env('SOCIAL_AUTOMATION_DB_USERNAME', env('DB_USERNAME', 'root')),
-            'password' => env('SOCIAL_AUTOMATION_DB_PASSWORD', env('DB_PASSWORD', '')),
-            'unix_socket' => env('SOCIAL_AUTOMATION_DB_SOCKET', env('DB_SOCKET', '')),
-            'charset' => env('DB_CHARSET', 'utf8mb4'),
-            'collation' => env('DB_COLLATION', 'utf8mb4_unicode_ci'),
-            'prefix' => '',
-            'prefix_indexes' => true,
-            'strict' => true,
-            'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                (PHP_VERSION_ID >= 80500 ? \Pdo\Mysql::ATTR_SSL_CA : \PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
-        ],
+        'omi_social_automation' => $serviceConnection('SOCIAL_AUTOMATION_DB', env('SOCIAL_AUTOMATION_DB_DATABASE', env('SOCIAL_AUTOMATION_TEST_DATABASE', 'omi_social_automation'))),
 
         'mariadb' => [
             'driver' => 'mariadb',

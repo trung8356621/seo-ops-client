@@ -8,6 +8,13 @@ use PDO;
 
 final class ReferenceMap
 {
+    /**
+     * F15: a record is retryable when it failed/was blocked, or when it was skipped
+     * for a missing reference (MISSING_REF) and has no mapping (never imported). Records
+     * that imported with only an optional ref missing are NOT retried (no duplicates).
+     */
+    private const RETRYABLE_PREDICATE = "(status IN ('failed', 'blocked_by_parent') OR (error_type = 'MISSING_REF' AND part <> 'unknown' AND NOT EXISTS (SELECT 1 FROM references_map rm WHERE rm.source_ref = transfer_logs.record_ref AND rm.target_id > 0)))";
+
     private PDO $pdo;
 
     private string $dbPath;
@@ -81,6 +88,12 @@ final class ReferenceMap
                 created_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_log_run_status ON transfer_logs (run_id, status);
+            CREATE INDEX IF NOT EXISTS idx_log_dataset_ref_status ON transfer_logs (dataset, record_ref, status);
+
+            CREATE TABLE IF NOT EXISTS media_paths (
+                source_path TEXT PRIMARY KEY,
+                target_path TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS idx_log_dataset_part ON transfer_logs (dataset, part);
         ');
     }
@@ -136,6 +149,46 @@ final class ReferenceMap
         $val = $stmt->fetchColumn();
 
         return $val !== false ? (int) $val : null;
+    }
+
+    public function forget(string $sourceRef): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM references_map WHERE source_ref = :source_ref');
+        $stmt->execute([':source_ref' => $sourceRef]);
+    }
+
+    /**
+     * Entity type stored for a ref: the logical prefix ("article:12" → "article").
+     */
+    public static function entityTypeOf(string $sourceRef): string
+    {
+        $pos = strpos($sourceRef, ':');
+
+        return $pos === false ? 'record' : substr($sourceRef, 0, $pos);
+    }
+
+    /**
+     * Records a media path the target allocated differently from the source (P0-4).
+     */
+    public function setPath(string $sourcePath, string $targetPath): void
+    {
+        $sourcePath = ltrim(str_replace('\\', '/', $sourcePath), '/');
+        $targetPath = ltrim(str_replace('\\', '/', $targetPath), '/');
+        if ($sourcePath === '' || $targetPath === '' || $sourcePath === $targetPath) {
+            return;
+        }
+        $stmt = $this->pdo->prepare('INSERT OR REPLACE INTO media_paths (source_path, target_path) VALUES (:s, :t)');
+        $stmt->execute([':s' => $sourcePath, ':t' => $targetPath]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function getPathMap(): array
+    {
+        $rows = $this->pdo->query('SELECT source_path, target_path FROM media_paths')->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        return is_array($rows) ? array_map('strval', $rows) : [];
     }
 
     public function has(string $sourceRef): bool
@@ -373,7 +426,7 @@ final class ReferenceMap
     public function countFailures(): int
     {
         return (int) $this->pdo->query("
-            SELECT COUNT(*) FROM transfer_logs WHERE status IN ('failed', 'blocked_by_parent')
+            SELECT COUNT(*) FROM transfer_logs WHERE ".self::RETRYABLE_PREDICATE."
         ")->fetchColumn();
     }
 
@@ -436,7 +489,7 @@ final class ReferenceMap
         $stmt = $this->pdo->query("
             SELECT DISTINCT dataset, part, source_file 
             FROM transfer_logs 
-            WHERE status IN ('failed', 'blocked_by_parent')
+            WHERE ".self::RETRYABLE_PREDICATE."
             ORDER BY dataset ASC, part ASC
         ");
 
@@ -451,7 +504,7 @@ final class ReferenceMap
         $stmt = $this->pdo->prepare("
             SELECT record_ref, blob_ref 
             FROM transfer_logs 
-            WHERE dataset = :dataset AND part = :part AND status IN ('failed', 'blocked_by_parent')
+            WHERE dataset = :dataset AND part = :part AND ".self::RETRYABLE_PREDICATE."
         ");
         $stmt->execute([
             ':dataset' => $dataset,

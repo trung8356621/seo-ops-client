@@ -45,6 +45,9 @@ final class UsersDataset extends BaseDataset
             'status' => (string) ($row->status ?? User::STATUS_NORMAL),
             'is_system' => (bool) ($row->is_system ?? false),
             'parent_ref' => $row->parent_id ? ('user:'.$row->parent_id) : null,
+            // Contract additions (absent in legacy V1 packages → left untouched on import).
+            'manager_ref' => ! empty($row->manager_id) ? ('user:'.$row->manager_id) : null,
+            'roles' => $this->exportRoleNames($row),
         ];
     }
 
@@ -68,12 +71,11 @@ final class UsersDataset extends BaseDataset
         try {
             $user = User::query()->where('email', $email)->first();
             if ($user instanceof User) {
+                // F07: a pre-existing target user is only mapped. Its owner/manager links,
+                // roles and password are target state and are never overwritten.
                 $refMap->set($ref, 'user', (int) $user->id);
+                $run->recordWarning('users', $ref, "MERGED_EXISTING_USER: email already exists in target as user [{$user->id}]; target account left unchanged.", $partFile, $recordIndex);
                 $run->recordImported('users', $ref, $partFile, $recordIndex);
-
-                if (! empty($record['parent_ref'])) {
-                    $refMap->addDeferred('users', (int) $user->id, 'parent_id', (string) $record['parent_ref']);
-                }
 
                 return;
             }
@@ -94,6 +96,12 @@ final class UsersDataset extends BaseDataset
             if (! empty($record['parent_ref'])) {
                 $refMap->addDeferred('users', (int) $newUser->id, 'parent_id', (string) $record['parent_ref']);
             }
+            if (! empty($record['manager_ref'])) {
+                $refMap->addDeferred('users', (int) $newUser->id, 'manager_id', (string) $record['manager_ref']);
+            }
+            if (array_key_exists('roles', $record)) {
+                $this->restoreRoles($newUser, (array) $record['roles'], $run, $ref, $partFile, $recordIndex);
+            }
         } catch (\Throwable $e) {
             $run->recordFailed('users', $ref, 'DB_ERROR', $e->getMessage(), $partFile, $recordIndex, rawRecord: $record);
         }
@@ -103,16 +111,58 @@ final class UsersDataset extends BaseDataset
     {
         $deferred = $refMap->getDeferredReferences();
         foreach ($deferred as $item) {
-            if ($item['entity_type'] !== 'users' || $item['field_name'] !== 'parent_id') {
+            if ($item['entity_type'] !== 'users' || ! in_array($item['field_name'], ['parent_id', 'manager_id'], true)) {
                 continue;
             }
 
             $targetParentId = $refMap->get($item['target_ref']);
             if ($targetParentId !== null && $targetParentId > 0) {
-                User::query()->where('id', $item['target_id'])->update(['parent_id' => $targetParentId]);
+                User::query()->where('id', $item['target_id'])->update([$item['field_name'] => $targetParentId]);
             } else {
-                $run->recordWarning('users', 'user:'.$item['target_id'], "Unresolved deferred parent user ref [{$item['target_ref']}]", isMissingRef: true);
+                $run->recordWarning('users', 'user:'.$item['target_id'], "Unresolved deferred {$item['field_name']} user ref [{$item['target_ref']}]", isMissingRef: true);
             }
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function exportRoleNames(mixed $row): array
+    {
+        if (! $row instanceof User || ! method_exists($row, 'getRoleNames')) {
+            return [];
+        }
+
+        try {
+            $names = $row->getRoleNames()->map(static fn ($n): string => (string) $n)->sort()->values()->all();
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return array_values($names);
+    }
+
+    /**
+     * F10: Spatie is the only source of truth for SEO roles. Roles missing in the target
+     * are reported, never invented.
+     *
+     * @param  list<mixed>  $roles
+     */
+    private function restoreRoles(User $user, array $roles, ImportRun $run, string $ref, string $partFile, int $recordIndex): void
+    {
+        $guard = \Spatie\Permission\Guard::getDefaultName($user);
+        foreach ($roles as $roleName) {
+            $roleName = trim((string) $roleName);
+            if ($roleName === '') {
+                continue;
+            }
+            $role = \Spatie\Permission\Models\Role::query()->where('name', $roleName)->where('guard_name', $guard)->first();
+            if ($role === null) {
+                $run->recordWarning('users', $ref, "Role [{$roleName}] does not exist in target; not assigned.", $partFile, $recordIndex, isMissingRef: true);
+
+                continue;
+            }
+            $user->assignRole($role);
         }
     }
 }
