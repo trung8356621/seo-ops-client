@@ -10,8 +10,16 @@ x-app-env: &app-env
   APP_KEY: ${APP_KEY:?run scripts/lab.sh start}
   APP_URL: http://127.0.0.1:${LAB_WEB_PORT:-8090}
   SEO_OPS_LAB_MODE: "true"
-  SEO_OPS_LAB_EGRESS_ALLOW_HOSTS: semantic-api
-  SEO_OPS_LAB_ALLOWED_QUEUES: client-transfer
+  SEO_OPS_LAB_EGRESS_ALLOW_HOSTS: semantic-api,web   # web = lab nginx (SEO Access self-calls); every external host stays blocked
+  SEO_OPS_LAB_ALLOWED_QUEUES: client-transfer,seo
+  # Native Agent (server = Routing -> Skill -> Data). SEO Access self-calls stay inside the lab network;
+  # the bearer is a lab-only service key kept in env/lab.env (git-ignored), never in compose or logs.
+  AGENT_RUNTIME_SEO_ACCESS_BASE_URL: http://web
+  AGENT_RUNTIME_SEO_ACCESS_BEARER: ${AGENT_RUNTIME_SEO_ACCESS_BEARER:-}
+  AGENT_SKILL_RETRIEVAL_ENGINE: ${AGENT_SKILL_RETRIEVAL_ENGINE:-tool_card_v1}
+  AGENT_SKILL_RETRIEVAL_PROFILE: v1.4
+  AGENT_SKILL_RETRIEVAL_CATALOG: real
+  AGENT_SKILL_QA_TESTING_SKILLS: "false"
   DB_CONNECTION: mysql          # logical core connection name; driver below
   DB_DRIVER: pgsql
   DB_HOST: postgres
