@@ -57,22 +57,19 @@ const AGY_SECURITY = Object.freeze({
 
 /**
  * Provider registry. Every entry reports a real availability status; only usable statuses can run.
- * - kind `seo-ops-api`: SEO-OPS Internal Agent over the existing /agent-runtime web API (server-side model).
+ * - kind `local`: SEO-OPS data only. The Output Layer presents routed data; no model is called.
  * - kind `acp`: native runtime over ACP (@agentclientprotocol/sdk), user's own subscription.
  * - kind `planned`: registered for discovery only, blocked until policy and security conditions are met.
  */
-function buildProviders({ settings, runtimeDir, agentApi = null, devMock = process.env.DESKTOP_AGENT_DEV_MOCK === '1', platform = process.platform, release, env = process.env }) {
+function buildProviders({ settings, runtimeDir, devMock = process.env.DESKTOP_AGENT_DEV_MOCK === '1', platform = process.platform, release, env = process.env }) {
   const providers = [];
 
   providers.push({
-    id: 'seo-ops-agent',
-    kind: 'seo-ops-api',
-    label: 'SEO-OPS Agent (máy chủ)',
-    billing: 'Model do máy chủ SEO-OPS cấu hình (AI Settings). Desktop luôn gửi tier miễn phí, không gửi xác nhận trả phí.',
-    async availability() {
-      if (!agentApi) return { status: STATUS.INCOMPATIBLE, reason: 'Chưa cấu hình kết nối Internal Agent.' };
-      return agentApi.availability();
-    },
+    id: 'seo-ops-data',
+    kind: 'local',
+    label: 'SEO-OPS dữ liệu (không dùng model)',
+    billing: 'Không gọi model nào. Desktop hiển thị dữ liệu SEO-OPS đã định tuyến; câu cần phân tích cần một native provider.',
+    async availability() { return { status: STATUS.AVAILABLE, version: 'output-layer' }; },
   });
 
   providers.push({

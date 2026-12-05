@@ -7,7 +7,6 @@ const { validateSettingsPatch } = require('./store/settings-validation');
 const { ConversationStore } = require('./store/conversation-store');
 const { SessionService } = require('./session-service');
 const { buildProviders } = require('./providers');
-const { AgentApiClient } = require('./seoops/agent-api-client');
 const webSession = require('./seoops/web-session');
 
 const RENDERER_INDEX = path.join(__dirname, '..', '..', 'dist', 'renderer', 'index.html');
@@ -63,12 +62,15 @@ app.whenReady().then(() => {
   const userData = app.getPath('userData');
   const settingsStore = new SettingsStore(userData, safeStorage);
   const baseUrl = () => settingsStore.get().baseUrl;
-  const agentApi = new AgentApiClient({ baseUrl, fetchImpl: webSession.sessionFetch, csrfToken: webSession.csrfTokenFor(baseUrl) });
+  // Web sign-in only opens SEO-OPS pages; the Agent itself uses the MCP connection key.
+  const isSignedIn = async () => {
+    const res = await webSession.sessionFetch(new URL('/seo', baseUrl()).toString(), { redirect: 'manual' });
+    return res.status === 200;
+  };
   service = new SessionService({
-    agentApi,
     settingsStore,
     conversations: new ConversationStore(path.join(userData, 'history')),
-    providers: buildProviders({ settings: () => settingsStore.get(), runtimeDir: path.join(userData, 'runtime'), agentApi }),
+    providers: buildProviders({ settings: () => settingsStore.get(), runtimeDir: path.join(userData, 'runtime') }),
     workspaceRoot: path.join(userData, 'workspaces'),
     emit: (event) => { if (win && !win.isDestroyed()) win.webContents.send('agent:event', event); },
   });
@@ -130,7 +132,7 @@ app.whenReady().then(() => {
     const signedIn = await webSession.login({
       baseUrl: baseUrl(),
       parent: win,
-      isSignedIn: async () => (await agentApi.availability()).status === 'available',
+      isSignedIn: () => isSignedIn().catch(() => false),
     });
     return { signedIn };
   });

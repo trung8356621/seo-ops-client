@@ -1,5 +1,7 @@
 'use strict';
 
+const { renderRoute } = require('./output');
+
 /**
  * Shared Native Agent Core — routed turn (product-independent).
  *
@@ -112,30 +114,48 @@ function routingTrace(route, { elapsedMs = null, error = null } = {}) {
   };
 }
 
-/** Decides the next step and builds the text for it. `render(directResponse)` turns a backend answer into text. */
-function planRoutedTurn(route, prompt, { product = GENERIC_PRODUCT, render = defaultRender } = {}) {
+/**
+ * Decides the next step. The backend routes and returns data (Routing -> Skill -> Data); presentation and
+ * reasoning happen here:
+ * - `render`: a plain read whose structured data answers the question. The Output Layer presents it locally:
+ *   no model call (server or native), no backend-written prose.
+ * - `provider`: the question needs reasoning; the native provider gets the structured data (no prewritten answer).
+ * - `local`: router text that is not an answer (clarify, guidance, out of scope, web confirmation).
+ * A route says which through `presentation.mode` ("render" | "reason"); older backends fall back to
+ * `provider_policy`.
+ */
+function planRoutedTurn(route, prompt, { product = GENERIC_PRODUCT, labels = {} } = {}) {
   if (!route) return { mode: 'degraded', text: degradedPrompt(prompt, product), readMode: null, context: null };
   const policy = route.provider_policy;
   const context = route.context || {};
   const readMode = readModeOf(route);
+  const presentation = route.presentation && typeof route.presentation === 'object' ? route.presentation.mode : null;
+  const withNotice = (text) => (readMode && readMode.notice && !text.includes(readMode.notice) ? readModePrefix(readMode) + text : text);
+  const rendered = renderRoute(route, labels);
+  const noticeBlocks = readMode && readMode.notice ? [{ type: 'warning', text: readMode.notice }] : [];
+  const asRender = () => ({ mode: 'render', text: withNotice(rendered.markdown), blocks: [...noticeBlocks, ...rendered.blocks], refs: rendered.refs, readMode, context: null });
+  if (presentation === 'render' && rendered.blocks.length) return asRender();
   if (policy === 'answer_from_routing') {
-    let text = (context.direct_response ? render(context.direct_response) : '')
-      || context.message
-      || `${product.label} could not identify this request. Please say which data you want to see.`;
-    // D-39: a local answer to a change request always shows the backend's notice, also from older backends
-    // whose guidance text does not carry it yet.
-    if (readMode && readMode.notice && !text.includes(readMode.notice)) text = readModePrefix(readMode) + text;
-    return { mode: 'local', text, readMode, context: null };
+    // D-39: a local answer to a change request always shows the backend's notice.
+    if (rendered.hasData) return asRender();
+    // Router text that is not an answer (clarification, guidance, out of scope) is shown as is.
+    const routerText = context.message || (context.direct_response && context.direct_response.message) || '';
+    const text = routerText || `${product.label} could not identify this request. Please say which data you want to see.`;
+    return { mode: 'local', text: withNotice(text), readMode, context: null };
   }
   if (policy === 'provider_with_context') {
     const built = contextPrompt(route, prompt, product, readMode);
-    return { mode: 'provider', text: built.text, readMode, context: built.fit };
+    const fallback = rendered.blocks.length ? { text: withNotice(rendered.markdown), blocks: [...noticeBlocks, ...rendered.blocks], refs: rendered.refs } : null;
+    return { mode: 'provider', text: built.text, readMode, context: built.fit, fallback };
   }
   return { mode: 'degraded', text: degradedPrompt(prompt, product, readMode), readMode, context: null };
 }
 
-function defaultRender(response) {
-  return String((response && response.message) || '');
+/** Structured data only: the typed payload (no backend-written message or Markdown blocks). */
+function structuredFacts(directResponse) {
+  if (!directResponse || typeof directResponse !== 'object') return null;
+  const data = directResponse.data && typeof directResponse.data === 'object' ? directResponse.data : null;
+  return data ? { data } : null;
 }
 
 /**
@@ -248,7 +268,7 @@ function contextPrompt(route, prompt, product, readMode) {
     },
     language: context.language || null,
     read_mode: readMode ? { change_requested: true, changes_applied: readMode.changesApplied } : null,
-    verified_facts: context.direct_response || null,
+    verified_facts: structuredFacts(context.direct_response),
     evidence: context.evidence || null,
     limitations: context.limitations || [],
   });
@@ -260,7 +280,8 @@ function contextPrompt(route, prompt, product, readMode) {
   const lines = [
     `${product.label} already routed this question and prepared the context below (same routing as the ${product.label} Agent).`,
     skillLine,
-    'Rules: answer from this context. `verified_facts` are exact facts; `verified_facts.data` is typed data (`schema`, datasets with `type_schema`); `evidence` records carry stable refs (cite them).',
+    'Rules: reason from this structured data and write the answer yourself. `verified_facts.data` is typed data (`schema`, `state`, datasets with `type_schema`, `total`, `pagination`); `evidence.sources` are exact records with stable refs (cite them). Present lists as Markdown tables; never print raw objects.',
+    'If `complete` is false or `total` exceeds the records shown, say the data is partial. If the data cannot answer the question, call a read tool for the missing data (say which and why).',
     `Do not call ${refetch} to fetch the same data again. Call a tool only for data this context lacks, and say which data and why.`,
     `Separate ${product.label} facts from your own recommendations. Reply in the user's language.`,
     fit.truncated ? 'Note: the context was shortened to fit (whole records were omitted; `truncated`, `total` and `omitted_*` say what). Mention it if the answer depends on the omitted part.' : '',

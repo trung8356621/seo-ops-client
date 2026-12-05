@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RichText } from './RichText';
 
 const api = window.agent;
 
@@ -99,6 +100,7 @@ export default function App() {
       const base = l || { text: '', tools: [], approvals: [], thinking: false, status: 'running' };
       switch (ev.type) {
         case 'run.started': return { ...base, status: 'running', startedAt: Date.now() };
+        case 'message.blocks': return { ...base, blocks: ev.blocks, refs: ev.refs };
         case 'message.delta': return { ...base, text: base.text + ev.text, thinking: false, firstTokenAt: base.firstTokenAt || Date.now() };
         case 'thinking': return { ...base, thinking: true };
         case 'tool.started': return { ...base, tools: [...base.tools, { id: ev.toolCallId, title: ev.title, status: ev.status }] };
@@ -220,11 +222,10 @@ export default function App() {
                 {p.riskAccepted && p.warning && <div className="warn small">⚠ {p.warning} Shell và thao tác ghi vẫn bị từ chối.</div>}
                 {!p.usable && p.optIn && <button onClick={() => acceptRisk(p.id)}>Bật cho thử nghiệm cá nhân…</button>}
                 {p.riskAccepted && <button onClick={() => revokeRisk(p.id)}>Tắt</button>}
-                {p.id === 'seo-ops-agent' && p.status === 'auth_required' && <button onClick={seoApiLogin}>Đăng nhập SEO-OPS</button>}
-                {p.id === 'seo-ops-agent' && p.status === 'available' && <button onClick={seoApiLogout}>Đăng xuất</button>}
               </li>
             ))}
           </ul>
+          <div className="small"><button onClick={seoApiLogin}>Đăng nhập SEO-OPS web</button> <button onClick={seoApiLogout}>Đăng xuất web</button></div>
           {providerInfo && providerInfo.usable && (
             <div className="small muted">
               {providerInfo.riskAccepted && <><b className="warn">⚠ Giới hạn bảo mật đã biết: runtime có thể đọc file ngoài workspace.</b><br /></>}
@@ -290,7 +291,7 @@ export default function App() {
 function Message({ m }) {
   return (
     <div className={`msg ${m.role}`}>
-      <div className="bubble">{m.text || (m.role === 'assistant' ? '(không có nội dung)' : '')}</div>
+      <div className="bubble">{m.role === 'assistant' && (m.text || m.blocks) ? <RichText text={m.text} blocks={m.blocks} /> : (m.text || (m.role === 'assistant' ? '(không có nội dung)' : ''))}</div>
       {m.role === 'assistant' && (
         <div className="meta">
           {m.outcome && m.outcome !== 'completed' && <span className={`tag ${m.outcome}`}>{m.outcome}</span>}
@@ -331,7 +332,7 @@ function LiveTurn({ live, onApprove }) {
           SEO-OPS: {live.serverStatus.runStatus || 'processing'}{live.serverStatus.model ? ` · ${live.serverStatus.model}` : ''}
         </div>
       )}
-      <div className="bubble">{live.text || (live.thinking ? 'Đang phân tích…' : 'Đang xử lý…')}</div>
+      <div className="bubble">{live.text || live.blocks ? <RichText text={live.text} blocks={live.blocks} /> : (live.thinking ? 'Đang phân tích…' : 'Đang xử lý…')}</div>
       {live.error && <div className="error small">{ERROR_TEXT[live.error.kind] || live.error.message}</div>}
     </div>
   );

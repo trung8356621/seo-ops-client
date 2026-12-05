@@ -6,23 +6,24 @@ const { SeoOpsMcpClient } = require('./seoops/mcp-client');
 const { syncSkills } = require('./seoops/skill-sync');
 const { profileIdFor } = require('./store/conversation-store');
 const { STATUS, isUsable } = require('./provider-status');
-const { routingHistory, routingTrace, planRoutedTurn, productDataToolCalls, readModeOfResponse, readModePrefix, typedSummary } = require('./core/routed-turn');
+const { routingHistory, routingTrace, planRoutedTurn, productDataToolCalls, readModePrefix, typedSummary } = require('./core/routed-turn');
 const { SEO_OPS_PRODUCT } = require('./seoops/product');
-const { renderAgentResponse, newUlid } = require('./seoops/agent-api-client');
+const { SEO_OPS_OUTPUT_LABELS } = require('./seoops/output-labels');
 
 /**
  * Orchestrates Desktop conversations: SEO-OPS connection, site scope, native runtime lifecycle,
  * provider sessions and local history. Electron-free so it can be tested with a mock ACP agent.
  */
+const NO_PROVIDER_NOTE = 'Câu hỏi này cần phân tích. Chưa có native provider khả dụng nên Desktop chỉ hiển thị dữ liệu SEO-OPS ở trên; không dùng model trả phí.';
+
 class SessionService {
-  constructor({ settingsStore, conversations, providers, workspaceRoot, emit, fetchImpl = globalThis.fetch, agentApi = null }) {
+  constructor({ settingsStore, conversations, providers, workspaceRoot, emit, fetchImpl = globalThis.fetch }) {
     this.settingsStore = settingsStore;
     this.conversations = conversations;
     this.providers = providers;
     this.workspaceRoot = workspaceRoot;
     this.emit = emit;
     this.fetch = fetchImpl;
-    this.agentApi = agentApi;     // AgentApiClient for the `seo-ops-api` provider (web session), or null
     this.seo = null;              // { client, profileId, connection, sites }
     this.runtimes = new Map();    // providerId -> { conn, detected }
     this.sessionToConv = new Map();
@@ -173,9 +174,7 @@ class SessionService {
     let outcome = 'completed';
     let error = null;
     try {
-      outcome = p.kind === 'seo-ops-api'
-        ? await this.sendViaAgentApi(p, conv, turn, prompt)
-        : await this.sendViaAcp(conv, turn, prompt);
+      outcome = await this.sendRouted(p, conv, turn, prompt);
     } catch (err) {
       if (err.kind === 'cancelled' || turn.cancelRequested) {
         outcome = 'cancelled';
@@ -210,30 +209,57 @@ class SessionService {
         ...(turn.typed ? { typed: turn.typed } : {}),
         ...(turn.readMode ? { readMode: turn.readMode } : {}),
       },
+      ...(turn.blocks ? { blocks: turn.blocks } : {}),
+      ...(turn.refs && turn.refs.length ? { refs: turn.refs } : {}),
     });
     this.conversations.save(fresh);
     return { outcome, error };
   }
 
-  /** Native runtime turn over ACP (provider must be usable: installed and past its security/policy gate). */
-  async sendViaAcp(conv, turn, prompt) {
-    // R-1: Routing -> Implicit Skill -> Context happen here, in the application, before the provider runs.
-    const p = this.provider(turn.provider);
-    await this.assertUsable(p);
+  /**
+   * One routed turn (R-1): Routing -> Implicit Skill -> Data happen in the backend, before any provider runs.
+   * Plain reads are presented locally by the Output Layer (no model call). Only questions that need reasoning
+   * go to the native provider, with structured data; there is no server-side answer model and no paid fallback.
+   */
+  async sendRouted(p, conv, turn, prompt) {
     const plan = await this.routeTurn(conv, turn, prompt);
     if (turn.cancelRequested) return 'cancelled';
     turn.readMode = plan.readMode || null;
     turn.contextFit = plan.context || null;
-    if (plan.mode === 'local') {
-      // The router answered (clarify / guidance / out of scope / web confirmation): no provider call, no quota.
-      this.emit({ type: 'run.started', conversationId: conv.id });
-      turn.firstTokenAt = Date.now();
-      turn.text = plan.text;
-      turn.providerCalled = false;
-      this.emit({ type: 'message.delta', conversationId: conv.id, text: plan.text });
-      this.emit({ type: 'run.completed', conversationId: conv.id, stopReason: 'answered_by_router' });
-      return 'completed';
+    if (plan.mode === 'render' || plan.mode === 'local') return this.answerLocally(conv, turn, plan, 'answered_by_router');
+    if (p.kind === 'local' || !(await this.isProviderUsable(p))) {
+      // No native provider for reasoning: show the data itself and say what is missing (never a paid fallback).
+      if (plan.fallback) {
+        return this.answerLocally(conv, turn, { ...plan.fallback, text: `${plan.fallback.text}
+
+⚠ ${NO_PROVIDER_NOTE}`, blocks: [...plan.fallback.blocks, { type: 'warning', text: NO_PROVIDER_NOTE }] }, 'answered_from_data');
+      }
+      if (p.kind === 'local') return this.answerLocally(conv, turn, { text: NO_PROVIDER_NOTE }, 'answered_from_data');
     }
+    return this.sendViaAcp(conv, turn, plan);
+  }
+
+  answerLocally(conv, turn, plan, stopReason) {
+    this.emit({ type: 'run.started', conversationId: conv.id });
+    turn.firstTokenAt = Date.now();
+    turn.text = plan.text;
+    turn.blocks = plan.blocks || null;
+    turn.refs = plan.refs || null;
+    turn.providerCalled = false;
+    this.emit({ type: 'message.delta', conversationId: conv.id, text: plan.text });
+    if (turn.blocks) this.emit({ type: 'message.blocks', conversationId: conv.id, blocks: turn.blocks, refs: turn.refs || [] });
+    this.emit({ type: 'run.completed', conversationId: conv.id, stopReason });
+    return 'completed';
+  }
+
+  async isProviderUsable(p) {
+    try { await this.assertUsable(p); return true; } catch { return false; }
+  }
+
+  /** Native runtime turn over ACP (provider must be usable: installed and past its security/policy gate). */
+  async sendViaAcp(conv, turn, plan) {
+    const p = this.provider(turn.provider);
+    await this.assertUsable(p);
     const conn = await this.runtime(turn.provider);
     const cwd = this.workspaceDir(turn.siteId, turn.provider);
     fs.mkdirSync(cwd, { recursive: true });
@@ -268,7 +294,7 @@ class SessionService {
     }
     turn.routing = routingTrace(route, { elapsedMs: Date.now() - started, error });
     this.emit({ type: 'routing', conversationId: conv.id, routing: turn.routing });
-    return planRoutedTurn(route, prompt, { product: SEO_OPS_PRODUCT, render: renderAgentResponse });
+    return planRoutedTurn(route, prompt, { product: SEO_OPS_PRODUCT, labels: SEO_OPS_OUTPUT_LABELS });
   }
 
   async ensureSession(conn, conv, { cwd, mcpServers }) {
@@ -287,81 +313,6 @@ class SessionService {
     this.conversations.save(conv);
     this.sessionToConv.set(sessionId, { convId: conv.id, provider: conv.provider });
     return sessionId;
-  }
-
-  /**
-   * SEO-OPS Internal Agent turn over the existing /agent-runtime web API. The server picks the model (AI Settings),
-   * runs Agent Core + Business Capabilities + Structured RAG and implicit skills; this client only sends the
-   * prompt for one site and shows progress from the run status endpoint (the server answers in one piece).
-   */
-  async sendViaAgentApi(p, conv, turn, prompt) {
-    await this.assertUsable(p);
-    const apiSites = await this.agentApi.sites();
-    if (!apiSites.some((x) => x.siteId === turn.siteId)) {
-      throw tagged('permission_denied', 'Tài khoản SEO-OPS đang đăng nhập không có quyền dùng Agent với website này.');
-    }
-    const controller = new AbortController();
-    turn.abort = () => controller.abort();
-    const runUlid = newUlid();
-    turn.sessionId = runUlid;
-    this.emit({ type: 'run.started', conversationId: conv.id });
-    this.emit({ type: 'thinking', conversationId: conv.id });
-
-    let polling = true;
-    const poll = async () => {
-      while (polling) {
-        await sleep(this.agentApi.pollIntervalMs);
-        if (!polling) break;
-        try {
-          const st = await this.agentApi.runStatus(runUlid, { signal: controller.signal });
-          if (st && polling) {
-            const attempt = st.current_attempt || null;
-            this.emit({
-              type: 'agent.status', conversationId: conv.id,
-              runStatus: st.run_status || null, tier: st.tier || null,
-              model: attempt ? attempt.model || null : null,
-              attempts: Array.isArray(st.attempts) ? st.attempts.length : 0,
-            });
-          }
-        } catch { /* progress is best effort */ }
-      }
-    };
-    const poller = poll();
-    let data;
-    try {
-      data = await this.agentApi.turn({ siteId: turn.siteId, message: prompt, threadUlid: conv.providerSessionId || null, runUlid, signal: controller.signal });
-    } catch (err) {
-      if (err.code === 'thread_scope_mismatch') {
-        conv.providerSessionId = null;
-        this.conversations.save(conv);
-      }
-      throw err;
-    } finally {
-      polling = false;
-      await poller.catch(() => {});
-    }
-    if (turn.cancelRequested) return 'cancelled';
-
-    if (data.thread_ulid) {
-      conv.providerSessionId = String(data.thread_ulid);
-      this.conversations.save(conv);
-    }
-    let text = renderAgentResponse(data);
-    turn.typed = typedSummary(data && data.data);
-    turn.readMode = readModeOfResponse(data);
-    if (data.status === 'awaiting_confirmation') {
-      text = `${text}\n\nThao tác này cần xác nhận. Desktop Agent không thực hiện thay đổi; hãy xác nhận trên SEO-OPS web nếu muốn.`.trim();
-    }
-    const execution = data.execution && typeof data.execution === 'object' ? data.execution : null;
-    turn.execution = execution ? { router: execution.router || null, tools: execution.tools || null, capabilities: execution.capabilities || null } : null;
-    if (execution && Array.isArray(execution.tools)) {
-      for (const t of execution.tools) turn.tools.push({ title: typeof t === 'string' ? t : (t && (t.name || t.tool)) || 'tool', kind: 'seo-ops' });
-    }
-    turn.firstTokenAt = Date.now();
-    turn.text = text;
-    this.emit({ type: 'message.delta', conversationId: conv.id, text });
-    this.emit({ type: 'run.completed', conversationId: conv.id, stopReason: 'end_turn' });
-    return 'completed';
   }
 
   cancel(conversationId) {
