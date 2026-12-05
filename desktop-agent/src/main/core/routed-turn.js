@@ -119,9 +119,12 @@ function planRoutedTurn(route, prompt, { product = GENERIC_PRODUCT, render = def
   const context = route.context || {};
   const readMode = readModeOf(route);
   if (policy === 'answer_from_routing') {
-    const text = (context.direct_response ? render(context.direct_response) : '')
+    let text = (context.direct_response ? render(context.direct_response) : '')
       || context.message
       || `${product.label} could not identify this request. Please say which data you want to see.`;
+    // D-39: a local answer to a change request always shows the backend's notice, also from older backends
+    // whose guidance text does not carry it yet.
+    if (readMode && readMode.notice && !text.includes(readMode.notice)) text = readModePrefix(readMode) + text;
     return { mode: 'local', text, readMode, context: null };
   }
   if (policy === 'provider_with_context') {

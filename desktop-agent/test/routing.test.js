@@ -153,6 +153,20 @@ test('Read Mode: from route signal, typed data or warning block; provider rule; 
   assert.ok(!planRoutedTurn(ROUTE_WITH_CONTEXT, 'q', OPTS).text.includes('Read Mode'));
 });
 
+test('Read Mode: local guidance answer opens with the notice exactly once (old and new backends)', () => {
+  const rm = { change_requested: true, changes_applied: false, notice: NOTICE_VI };
+  const guidance = (message) => ({ provider_policy: 'answer_from_routing', read_mode: rm, context: { status: 'guidance', language: 'vi', message } });
+  const old = planRoutedTurn(guidance('Dùng nút Đưa vào Draft trên danh sách bài đã chọn.'), 'Tạo bản nháp và lưu lại', OPTS);
+  assert.equal(old.mode, 'local');
+  assert.ok(old.text.startsWith(`⚠ ${NOTICE_VI}`), 'older backend: the desktop adds the notice');
+  const fresh = planRoutedTurn(guidance(`${NOTICE_VI}
+
+Dùng nút Đưa vào Draft.`), 'Tạo bản nháp và lưu lại', OPTS);
+  assert.equal(fresh.text.split(NOTICE_VI).length - 1, 1, 'backend already prefixed: not repeated');
+  const read = planRoutedTurn({ provider_policy: 'answer_from_routing', context: { status: 'guidance', message: 'Hướng dẫn' } }, 'q', OPTS);
+  assert.equal(read.text, 'Hướng dẫn');
+});
+
 test('history and trace helpers', () => {
   const h = routingHistory([{ role: 'user', text: 'a' }, { role: 'assistant', text: 'b' }, { role: 'user', text: 'c' }], 'c');
   assert.deepEqual(h, [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }]);
