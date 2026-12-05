@@ -6,7 +6,8 @@ const { SeoOpsMcpClient } = require('./seoops/mcp-client');
 const { syncSkills } = require('./seoops/skill-sync');
 const { profileIdFor } = require('./store/conversation-store');
 const { STATUS, isUsable } = require('./provider-status');
-const { routingHistory, routingTrace, planRoutedTurn, seoDataToolCalls } = require('./routing/routed-turn');
+const { routingHistory, routingTrace, planRoutedTurn, productDataToolCalls, readModeOfResponse, readModePrefix, typedSummary } = require('./core/routed-turn');
+const { SEO_OPS_PRODUCT } = require('./seoops/product');
 const { renderAgentResponse, newUlid } = require('./seoops/agent-api-client');
 
 /**
@@ -205,7 +206,9 @@ class SessionService {
         blocked: turn.blocked,
         usage: turn.usage,
         ...(turn.execution ? { execution: turn.execution } : {}),
-        ...(turn.routing ? { routing: { ...turn.routing, providerCalled: turn.providerCalled === true, seoDataToolCalls: seoDataToolCalls(turn.tools) } } : {}),
+        ...(turn.routing ? { routing: { ...turn.routing, providerCalled: turn.providerCalled === true, seoDataToolCalls: productDataToolCalls(turn.tools, SEO_OPS_PRODUCT), context: turn.contextFit || null } } : {}),
+        ...(turn.typed ? { typed: turn.typed } : {}),
+        ...(turn.readMode ? { readMode: turn.readMode } : {}),
       },
     });
     this.conversations.save(fresh);
@@ -219,6 +222,8 @@ class SessionService {
     await this.assertUsable(p);
     const plan = await this.routeTurn(conv, turn, prompt);
     if (turn.cancelRequested) return 'cancelled';
+    turn.readMode = plan.readMode || null;
+    turn.contextFit = plan.context || null;
     if (plan.mode === 'local') {
       // The router answered (clarify / guidance / out of scope / web confirmation): no provider call, no quota.
       this.emit({ type: 'run.started', conversationId: conv.id });
@@ -238,6 +243,13 @@ class SessionService {
     turn.sessionId = await this.ensureSession(conn, conv, { cwd, mcpServers });
     if (turn.cancelRequested) return 'cancelled';
     turn.providerCalled = true;
+    // Read Mode (D-39): the backend's notice is shown by the application before the provider's answer,
+    // so it never depends on the model repeating it.
+    const prefix = readModePrefix(turn.readMode);
+    if (prefix) {
+      turn.text = prefix;
+      this.emit({ type: 'message.delta', conversationId: conv.id, text: prefix });
+    }
     const stop = await conn.prompt(turn.sessionId, plan.text);
     return stop === 'cancelled' || turn.cancelRequested ? 'cancelled' : 'completed';
   }
@@ -256,7 +268,7 @@ class SessionService {
     }
     turn.routing = routingTrace(route, { elapsedMs: Date.now() - started, error });
     this.emit({ type: 'routing', conversationId: conv.id, routing: turn.routing });
-    return planRoutedTurn(route, prompt);
+    return planRoutedTurn(route, prompt, { product: SEO_OPS_PRODUCT, render: renderAgentResponse });
   }
 
   async ensureSession(conn, conv, { cwd, mcpServers }) {
@@ -335,6 +347,8 @@ class SessionService {
       this.conversations.save(conv);
     }
     let text = renderAgentResponse(data);
+    turn.typed = typedSummary(data && data.data);
+    turn.readMode = readModeOfResponse(data);
     if (data.status === 'awaiting_confirmation') {
       text = `${text}\n\nThao tác này cần xác nhận. Desktop Agent không thực hiện thay đổi; hãy xác nhận trên SEO-OPS web nếu muốn.`.trim();
     }

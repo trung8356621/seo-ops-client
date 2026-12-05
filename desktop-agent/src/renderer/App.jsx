@@ -302,7 +302,9 @@ function Message({ m }) {
               {m.metrics.blocked && m.metrics.blocked.length ? ` · chặn ${m.metrics.blocked.length}` : ''}
             </span>
           )}
+          {m.metrics && m.metrics.readMode && <span className="tag warn" title={m.metrics.readMode.notice || ''}>Chế độ đọc · chưa áp dụng thay đổi</span>}
           {m.metrics && m.metrics.routing && <RoutingTag routing={m.metrics.routing} />}
+          {m.metrics && !m.metrics.routing && m.metrics.typed && <TypedTag typed={m.metrics.typed} />}
         </div>
       )}
     </div>
@@ -394,5 +396,18 @@ function RoutingTag({ routing }) {
   }
   const parts = [routing.capability || routing.outcome, routing.skill, POLICY_TEXT[routing.policy] || routing.policy].filter(Boolean);
   const extra = routing.seoDataToolCalls && routing.seoDataToolCalls.length ? ` · tra lại ${routing.seoDataToolCalls.length}` : '';
-  return <span className="tag route" title="Semantic Router của SEO-OPS">route: {parts.join(' · ')}{extra}</span>;
+  const cut = routing.context && routing.context.truncated ? ' · context rút gọn' : '';
+  const catalog = routing.catalogSkills && routing.catalogSkills.length ? `Skill catalog: ${routing.catalogSkills.join(', ')}` : 'Semantic Router của SEO-OPS';
+  return (
+    <>
+      <span className="tag route" title={catalog}>route: {parts.join(' · ')}{extra}{cut}</span>
+      {routing.typed && <TypedTag typed={routing.typed} />}
+    </>
+  );
+}
+
+/** Typed payload (agent.typed-data.v1) summary: dataset types with shown/total rows. */
+function TypedTag({ typed }) {
+  const sets = (typed.datasets || []).map((d) => `${d.type || 'data'} ${d.shown}/${d.total ?? d.shown}`);
+  return <span className="tag route" title={`${typed.schema}${typed.skillIds && typed.skillIds.length ? ` · ${typed.skillIds.join(', ')}` : ''}`}>dữ liệu: {sets.join(' · ') || typed.capability}</span>;
 }
