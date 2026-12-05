@@ -27,14 +27,15 @@ final class PortableSiteMetaRoundTripTest extends TransferDatabaseTestCase
         DB::table('users')->delete();
     }
 
+    private const SECRET_KEYS = ['seo_read_token', 'seo_migration_token', 'seo_sync_callback_secret'];
+
     /**
-     * Proves:
-     * 1. seo_read_token round-trips byte-for-byte
-     * 2. seo_migration_token round-trips byte-for-byte
-     * 3. seo_sync_callback_secret round-trips when present
-     * 5. portable normal site config round-trips
+     * Secret policy (P0-2):
+     * 1. non-secret portable site config round-trips byte-for-byte
+     * 2. bridge tokens are NOT written into the package
+     * 3. bridge tokens are NOT created on the target
      */
-    public function test_portable_site_meta_round_trips_exact_tokens_and_config(): void
+    public function test_portable_site_config_round_trips_and_bridge_tokens_are_excluded(): void
     {
         $owner = User::query()->create([
             'name' => 'Clone Source Owner',
@@ -87,8 +88,14 @@ final class PortableSiteMetaRoundTripTest extends TransferDatabaseTestCase
         $exportedPortable = $siteRecord['portable_meta'];
 
         foreach ($expectedMetas as $key => $val) {
+            if (in_array($key, self::SECRET_KEYS, true)) {
+                self::assertArrayNotHasKey($key, $exportedPortable, "Secret [{$key}] must not be exported.");
+
+                continue;
+            }
             self::assertSame($val, $exportedPortable[$key], "Exported portable meta [{$key}] must match byte-for-byte.");
         }
+        $this->assertPackageHasNoSecrets($extractDir, array_intersect_key($expectedMetas, array_flip(self::SECRET_KEYS)));
 
         // Clean database and import to fresh client
         $this->wipeAllTables();
@@ -108,10 +115,63 @@ final class PortableSiteMetaRoundTripTest extends TransferDatabaseTestCase
                 ->value('meta_value');
 
             self::assertSame(
-                $expectedVal,
+                in_array($key, self::SECRET_KEYS, true) ? null : $expectedVal,
                 $actualVal,
-                "Restored target site meta [{$key}] must equal source value byte-for-byte."
+                "Restored target site meta [{$key}] mismatch (secrets must stay absent)."
             );
+        }
+    }
+
+    /**
+     * Legacy V1 packages (exported before the secret policy) carry tokens verbatim:
+     * import must not write them and must not echo their values anywhere.
+     */
+    public function test_legacy_package_tokens_are_stripped_on_import_without_leaking_values(): void
+    {
+        $dataset = new SitesDataset;
+        $run = new \App\Services\ClientTransfer\Logging\ImportRun('legacy-secret-run');
+        $refMap = $run->getReferenceMap();
+        $blobs = new \App\Services\ClientTransfer\Support\BlobManager($this->tempDir);
+        $secrets = [
+            'seo_read_token' => 'LEGACY_READ_TOKEN_abcdef123456',
+            'seo_migration_token' => 'LEGACY_MIG_TOKEN_abcdef123456',
+            'seo_sync_callback_secret' => 'LEGACY_HMAC_abcdef123456',
+        ];
+        $legacyRecord = [
+            'ref' => 'site:42',
+            'domain' => 'legacy-v1.test',
+            'portable_meta' => ['seo_platform' => 'wordpress'] + $secrets,
+        ];
+
+        $dataset->importRecord($legacyRecord, $refMap, $run, $blobs, 'core/sites/part-000001.ndjson', 0);
+
+        $site = Site::query()->where('domain', 'legacy-v1.test')->firstOrFail();
+        self::assertSame('wordpress', SiteMeta::query()->where('site_id', $site->id)->where('meta_key', 'seo_platform')->value('meta_value'));
+        self::assertSame(0, SiteMeta::query()->where('site_id', $site->id)->whereIn('meta_key', self::SECRET_KEYS)->count());
+        self::assertSame(1, $run->getDatasetStats()['sites']['imported']);
+
+        $logs = $refMap->getLogsChunk(0, 50);
+        self::assertNotEmpty($logs);
+        self::assertStringContainsString('SECRET_STRIPPED', (string) $logs[0]['message']);
+        foreach ($logs as $log) {
+            foreach ($secrets as $value) {
+                self::assertStringNotContainsString($value, (string) $log['message']);
+            }
+        }
+        $refMap->cleanup();
+    }
+
+    /**
+     * @param  array<string, string>  $secrets
+     */
+    private function assertPackageHasNoSecrets(string $extractDir, array $secrets): void
+    {
+        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($extractDir, \FilesystemIterator::SKIP_DOTS));
+        foreach ($files as $file) {
+            $content = (string) file_get_contents($file->getPathname());
+            foreach ($secrets as $key => $secret) {
+                self::assertStringNotContainsString($secret, $content, "Secret [{$key}] leaked into package file [{$file->getFilename()}].");
+            }
         }
     }
 
@@ -237,9 +297,10 @@ final class PortableSiteMetaRoundTripTest extends TransferDatabaseTestCase
         $record = json_decode(file($sitePartFile)[0], true);
         $exportedPortable = $record['portable_meta'];
 
-        foreach ($allowedMetas as $k => $v) {
-            self::assertSame($v, $exportedPortable[$k]);
-        }
+        self::assertSame('wordpress', $exportedPortable['seo_platform']);
+        self::assertArrayNotHasKey('seo_read_token', $exportedPortable);
+        self::assertArrayNotHasKey('seo_migration_token', $exportedPortable);
+        $this->assertPackageHasNoSecrets($extractDir, ['read' => 'allowed-read-token', 'mig' => 'allowed-migration-token']);
 
         foreach (array_keys($forbiddenMetas) as $k) {
             self::assertArrayNotHasKey($k, $exportedPortable, "Dynamic/runtime meta key [{$k}] must NOT be exported.");
@@ -258,10 +319,10 @@ final class PortableSiteMetaRoundTripTest extends TransferDatabaseTestCase
     }
 
     /**
-     * Proves:
-     * 9. existing target Site receives the portable meta values without duplicate rows
+     * F07: existing target site receives non-secret portable meta, its own credentials
+     * stay untouched, and the merge is journaled so rollback restores the previous values.
      */
-    public function test_existing_target_site_receives_portable_meta_without_duplicate_rows(): void
+    public function test_existing_target_site_merge_keeps_target_credentials_and_is_reported(): void
     {
         // 1. Source site
         $sourceSite = Site::query()->create([
@@ -295,34 +356,36 @@ final class PortableSiteMetaRoundTripTest extends TransferDatabaseTestCase
             'status' => 'active',
         ]);
 
-        // Duplicate rows for seo_read_token before import
         SiteMeta::query()->create([
             'site_id' => $existingSite->id,
             'meta_key' => 'seo_read_token',
-            'meta_value' => 'stale-token-1',
+            'meta_value' => 'target-own-read-token',
         ]);
         SiteMeta::query()->create([
             'site_id' => $existingSite->id,
-            'meta_key' => 'seo_read_token',
-            'meta_value' => 'stale-token-2',
+            'meta_key' => 'seo_platform',
+            'meta_value' => 'custom',
         ]);
 
         $res = (new ClientTransferImporter)->import($zipPath, force: true);
         self::assertSame(1, $res['dataset_stats']['sites']['imported']);
 
-        $tokenRows = SiteMeta::query()
-            ->where('site_id', $existingSite->id)
-            ->where('meta_key', 'seo_read_token')
-            ->get();
+        self::assertSame('wordpress', SiteMeta::query()->where('site_id', $existingSite->id)->where('meta_key', 'seo_platform')->value('meta_value'));
+        self::assertSame('target-own-read-token', SiteMeta::query()->where('site_id', $existingSite->id)->where('meta_key', 'seo_read_token')->value('meta_value'));
+        self::assertNull(SiteMeta::query()->where('site_id', $existingSite->id)->where('meta_key', 'seo_migration_token')->value('meta_value'));
 
-        self::assertCount(1, $tokenRows, 'Duplicate rows must be eliminated.');
-        self::assertSame('fresh-cloned-read-token', $tokenRows->first()->meta_value);
+        // CLI import keeps its journal (F16), so the merge is reported and reversible.
+        $refMap = new \App\Services\ClientTransfer\Support\ReferenceMap((string) $res['run_id']);
+        $messages = array_column($refMap->getLogsChunk(0, 100), 'message');
+        self::assertNotEmpty(array_filter($messages, static fn (string $m): bool => str_contains($m, 'MERGED_EXISTING_SITE')));
 
-        $migToken = SiteMeta::query()
-            ->where('site_id', $existingSite->id)
-            ->where('meta_key', 'seo_migration_token')
-            ->value('meta_value');
-        self::assertSame('fresh-cloned-mig-token', $migToken);
+        foreach ($refMap->getCreatedRecordsChunk('sites') as $journal) {
+            (new SitesDataset)->rollbackImportedRecord($journal['target_key'], $journal['context']);
+        }
+        self::assertTrue(Site::query()->whereKey($existingSite->id)->exists());
+        self::assertSame('custom', SiteMeta::query()->where('site_id', $existingSite->id)->where('meta_key', 'seo_platform')->value('meta_value'));
+        self::assertSame('target-own-read-token', SiteMeta::query()->where('site_id', $existingSite->id)->where('meta_key', 'seo_read_token')->value('meta_value'));
+        $refMap->cleanup();
     }
 
     /**
@@ -334,37 +397,6 @@ final class PortableSiteMetaRoundTripTest extends TransferDatabaseTestCase
         $rawSecretToken = 'super_secret_raw_token_value_xyz_99999';
 
         $dataset = new SitesDataset;
-        $targetSite = Site::query()->create([
-            'domain' => 'validation-fail.test',
-            'status' => 'active',
-        ]);
-
-        // Mismatched token on target site
-        SiteMeta::query()->create([
-            'site_id' => $targetSite->id,
-            'meta_key' => 'seo_read_token',
-            'meta_value' => 'target_different_value',
-        ]);
-
-        $record = [
-            'ref' => 'site:99',
-            'domain' => 'validation-fail.test',
-            'portable_meta' => [
-                'seo_platform' => 'wordpress',
-                'seo_read_token' => $rawSecretToken,
-                'seo_migration_token' => 'another_secret_mig_token',
-            ],
-        ];
-
-        // Semantic validation directly returns error
-        $errors = $dataset->validateImportedPortableMeta($targetSite, 'site:99', $record);
-        self::assertNotEmpty($errors);
-        foreach ($errors as $errorMsg) {
-            self::assertStringNotContainsString($rawSecretToken, $errorMsg);
-            self::assertStringNotContainsString('another_secret_mig_token', $errorMsg);
-            self::assertStringContainsString('site:99', $errorMsg);
-            self::assertTrue(str_contains($errorMsg, 'seo_read_token') || str_contains($errorMsg, 'seo_migration_token'));
-        }
 
         // Test DB error sanitization inside importRecord
         $run = new \App\Services\ClientTransfer\Logging\ImportRun('test-run-sanitization');
@@ -458,8 +490,9 @@ final class PortableSiteMetaRoundTripTest extends TransferDatabaseTestCase
 
         $sitePart = $extractRetryDir.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $manifest->datasets['sites']->parts[0]->file);
         $record = json_decode(file($sitePart)[0], true);
-        self::assertSame('retry-token-read-exact', $record['portable_meta']['seo_read_token']);
-        self::assertSame('retry-token-mig-exact', $record['portable_meta']['seo_migration_token']);
+        self::assertSame('wordpress', $record['portable_meta']['seo_platform']);
+        self::assertArrayNotHasKey('seo_read_token', $record['portable_meta']);
+        $this->assertPackageHasNoSecrets($extractRetryDir, ['read' => 'retry-token-read-exact', 'mig' => 'retry-token-mig-exact']);
 
         // Import retry package
         $this->wipeAllTables();
@@ -467,7 +500,7 @@ final class PortableSiteMetaRoundTripTest extends TransferDatabaseTestCase
         self::assertSame(1, $importRes['dataset_stats']['sites']['imported']);
 
         $targetSite = Site::query()->where('domain', 'retry-clone.test')->firstOrFail();
-        self::assertSame('retry-token-read-exact', SiteMeta::query()->where('site_id', $targetSite->id)->where('meta_key', 'seo_read_token')->value('meta_value'));
-        self::assertSame('retry-token-mig-exact', SiteMeta::query()->where('site_id', $targetSite->id)->where('meta_key', 'seo_migration_token')->value('meta_value'));
+        self::assertSame('wordpress', SiteMeta::query()->where('site_id', $targetSite->id)->where('meta_key', 'seo_platform')->value('meta_value'));
+        self::assertSame(0, SiteMeta::query()->where('site_id', $targetSite->id)->whereIn('meta_key', self::SECRET_KEYS)->count());
     }
 }

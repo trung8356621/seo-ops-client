@@ -27,6 +27,7 @@ final class LaravelImportLabResetWorkflow implements ImportLabResetWorkflow
             DB::purge($name);
         }
         $this->databaseAdmin->recreate($connections);
+        $this->runtime->clearTransferStorage();
 
         try {
             $this->runtime->clearConfig();

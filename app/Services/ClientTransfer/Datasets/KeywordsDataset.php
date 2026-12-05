@@ -26,7 +26,8 @@ final class KeywordsDataset extends BaseDataset
 
     public function dependencies(): array
     {
-        return [];
+        // F22: site_states carry site refs and reviewed_by carries a user ref.
+        return ['sites', 'users'];
     }
 
     public function maxRecordsPerPart(): int
@@ -86,6 +87,8 @@ final class KeywordsDataset extends BaseDataset
                 'rescrape_keep' => ! empty($data['rescrape_keep']),
                 'link_policy_source' => $data['link_policy_source'] ?? null,
                 'main_article_ref' => ! empty($data['main_article_id']) ? ('article:'.$data['main_article_id']) : null,
+                // F11: per-site system tag vocabulary (additive field).
+                'system_tag_vocabulary' => $data['system_tag.vocabulary'] ?? null,
             ];
         }
 
@@ -137,6 +140,9 @@ final class KeywordsDataset extends BaseDataset
                 $reviewedBy = null;
                 if (! empty($record['reviewed_by_ref'])) {
                     $reviewedBy = $refMap->get((string) $record['reviewed_by_ref']);
+                    if ($reviewedBy === null) {
+                        $run->recordWarning('keywords', $ref, 'Unresolved reviewed_by ['.(string) $record['reviewed_by_ref'].']', $partFile, $recordIndex, isMissingRef: true);
+                    }
                 }
 
                 $kw = new Keyword;
@@ -185,6 +191,8 @@ final class KeywordsDataset extends BaseDataset
 
                 $targetSiteId = $refMap->get((string) $state['site_ref']);
                 if ($targetSiteId === null || $targetSiteId <= 0) {
+                    $run->recordWarning('keywords', $ref, 'Unresolved site state ['.(string) $state['site_ref'].']; per-site keyword data skipped.', $partFile, $recordIndex, isMissingRef: true);
+
                     continue;
                 }
 
@@ -202,6 +210,9 @@ final class KeywordsDataset extends BaseDataset
                 }
                 if (! empty($state['link_policy_source'])) {
                     $put(KeywordMetaKey::siteLinkPolicySource($targetSiteId), (string) $state['link_policy_source']);
+                }
+                if (isset($state['system_tag_vocabulary']) && trim((string) $state['system_tag_vocabulary']) !== '') {
+                    $put(KeywordMetaKey::siteSystemTagVocabulary($targetSiteId), (string) $state['system_tag_vocabulary']);
                 }
                 if (! empty($state['main_article_ref'])) {
                     $defer('keyword_meta_site_article', KeywordMetaKey::siteMainArticleId($targetSiteId), (string) $state['main_article_ref']);

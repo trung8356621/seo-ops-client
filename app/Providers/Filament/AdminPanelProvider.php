@@ -17,6 +17,8 @@ use Filament\Support\Colors\Color;
 use Filament\Support\Enums\MaxWidth;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
+use App\Support\LabSafety\LabMode;
+use Filament\Pages\Auth\Register;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
@@ -30,7 +32,7 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
-            ->registration()
+            ->registration(LabMode::allowsSelfRegistration() ? Register::class : null)
             ->passwordReset()
             ->emailVerification()
             ->brandLogo(static fn (): string => asset('images/logo.png'))

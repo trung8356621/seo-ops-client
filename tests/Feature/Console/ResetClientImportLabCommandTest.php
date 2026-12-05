@@ -93,11 +93,24 @@ final class ResetClientImportLabCommandTest extends TestCase
             ->assertFailed();
     }
 
+    public function test_storage_clear_refuses_outside_dedicated_lab_folder_even_when_lab_mode_is_forced(): void
+    {
+        \App\Support\LabSafety\LabMode::override(true);
+        config()->set('seo-ops-lab.force', true);
+        try {
+            $this->expectExceptionMessage('not a dedicated SEO-OPS lab folder');
+            (new \App\Services\ImportLab\ArtisanImportLabRuntime)->clearTransferStorage();
+        } finally {
+            \App\Support\LabSafety\LabMode::override(null);
+        }
+    }
+
     public function test_migration_failure_prevents_service_bootstrap(): void
     {
         $admin = Mockery::mock(ImportLabDatabaseAdmin::class);
         $admin->shouldReceive('recreate')->once();
         $runtime = Mockery::mock(ImportLabRuntime::class);
+        $runtime->shouldReceive('clearTransferStorage')->once();
         $runtime->shouldReceive('clearConfig')->once();
         $runtime->shouldReceive('migrate')->once()->andThrow(new RuntimeException('broken migration'));
         $runtime->shouldNotReceive('bootstrapServices');

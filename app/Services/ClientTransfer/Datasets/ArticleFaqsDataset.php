@@ -38,6 +38,7 @@ final class ArticleFaqsDataset extends BaseDataset
             'article_ref' => 'article:'.$row->article_id,
             'question' => (string) $row->question,
             'answer' => (string) $row->answer,
+            'more' => $row->getAttribute('more'),
             'sort_order' => (int) ($row->sort_order ?? 0),
             'created_at' => $row->created_at?->toIso8601String(),
             'updated_at' => $row->updated_at?->toIso8601String(),
@@ -74,6 +75,10 @@ final class ArticleFaqsDataset extends BaseDataset
             $faq->question = (string) ($record['question'] ?? '');
             $faq->answer = (string) ($record['answer'] ?? '');
             $faq->sort_order = (int) ($record['sort_order'] ?? 0);
+            // Additive field: only when present in the package AND the target schema has it.
+            if (array_key_exists('more', $record) && self::targetHasColumn($faq, 'more')) {
+                $faq->setAttribute('more', $record['more']);
+            }
             if (! empty($record['created_at'])) {
                 $faq->created_at = $record['created_at'];
             }
@@ -82,6 +87,8 @@ final class ArticleFaqsDataset extends BaseDataset
             }
             $faq->save();
             $refMap->trackCreated($this->key(), (int) $faq->id);
+            // F14: every imported row is mapped so slice retries are idempotent.
+            $refMap->set($ref, 'faq', (int) $faq->id);
 
             $run->recordImported('article_faqs', $ref, $partFile, $recordIndex);
         } catch (\Throwable $e) {

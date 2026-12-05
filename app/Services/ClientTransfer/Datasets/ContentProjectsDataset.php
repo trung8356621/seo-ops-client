@@ -43,6 +43,7 @@ final class ContentProjectsDataset extends BaseDataset
             'status' => (string) ($row->status ?? SeoProject::STATUS_DRAFT),
             'kind' => (string) ($row->kind ?? SeoProject::KIND_MONTHLY),
             'total_tasks' => (int) ($row->total_tasks ?? 0),
+            'description' => $row->getAttribute('description'),
             'meta' => $row->meta,
             'archived_at' => $row->archived_at?->toIso8601String(),
             'archived_by_ref' => $row->archived_by ? ('user:'.$row->archived_by) : null,
@@ -86,6 +87,10 @@ final class ContentProjectsDataset extends BaseDataset
             $project->kind = (string) ($record['kind'] ?? SeoProject::KIND_MONTHLY);
             $project->total_tasks = (int) ($record['total_tasks'] ?? 0);
             $project->meta = $record['meta'] ?? null;
+            // Additive field: only when present in the package AND the target schema has it.
+            if (array_key_exists('description', $record) && self::targetHasColumn($project, 'description')) {
+                $project->setAttribute('description', $record['description']);
+            }
             if (! empty($record['archived_at'])) {
                 $project->archived_at = $record['archived_at'];
             }
@@ -104,6 +109,12 @@ final class ContentProjectsDataset extends BaseDataset
 
             if (! empty($record['source_draft_project_ref'])) {
                 $refMap->addDeferred('seo_projects', $targetProjectId, 'source_draft_project_id', (string) $record['source_draft_project_ref']);
+            }
+
+            // F13: meta.mcp_planning items hold internal task/site/topic/keyword ids; they are
+            // rewritten once tasks exist (deferred phase), never copied as source ids.
+            if (! empty($record['meta']['mcp_planning']['items'] ?? null)) {
+                $refMap->addDeferred('seo_projects_meta', $targetProjectId, 'mcp_planning', $ref);
             }
 
             $run->recordImported('content_projects', $ref, $partFile, $recordIndex);

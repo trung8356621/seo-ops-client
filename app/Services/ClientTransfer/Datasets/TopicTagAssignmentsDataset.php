@@ -31,6 +31,11 @@ final class TopicTagAssignmentsDataset extends BaseDataset
         return SeoTopicTagAssignment::query()->orderBy('topic_id')->orderBy('tag_id');
     }
 
+    public function currentExportWatermark(): ?int
+    {
+        return null; // composite key, offset paging: not watermarked (see TransferSourceInfo)
+    }
+
     protected function fetchSliceRecords(int $afterId, int $limit): iterable
     {
         return $this->queryForExport()
@@ -85,6 +90,8 @@ final class TopicTagAssignmentsDataset extends BaseDataset
             $assignment->save();
             $targetKey = $topicId.':'.$tagId;
             $refMap->trackCreated($this->key(), $targetKey, ['topic_id' => $topicId, 'tag_id' => $tagId]);
+            // F14: composite rows are mapped too (value = target topic id, marker only).
+            $refMap->set("{$topicRef}_{$tagRef}", 'topic_tag_assignment', (int) $topicId);
 
             $run->recordImported('topic_tag_assignments', "{$topicRef}_{$tagRef}", $partFile, $recordIndex);
         } catch (\Throwable $e) {

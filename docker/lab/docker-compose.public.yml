@@ -1,0 +1,27 @@
+# SEO-OPS lab: public-hostname overlay for a Cloudflare Tunnel run OUTSIDE Docker
+# (cloudflared on the host, origin http://127.0.0.1:${LAB_WEB_PORT}). Lab only.
+#
+# scripts/lab.sh adds this file automatically when env/public.env exists:
+#   docker compose ... -f docker-compose.yml -f docker-compose.public.yml \
+#     --env-file env/lab.env --env-file env/public.env
+#
+# - Nothing new is published: web stays on 127.0.0.1 only; postgres and semantic-api stay
+#   internal. A Cloudflare Access application MUST cover the hostname (lab has real data).
+# - An https APP_URL turns on app.force_https: URLs, redirects, Livewire, Vite assets and
+#   /storage URLs use the public hostname; plain http://127.0.0.1:8090 pages 301 to it.
+# - Forwarded headers (X-Forwarded-Proto: https from cloudflared) are trusted only from the
+#   private Docker ranges nginx connects from.
+# - Session cookies become Secure. Self-registration stays off (lab mode, see config/seo-ops-lab.php).
+name: ${COMPOSE_PROJECT_NAME:-seo-ops-lab}
+
+x-public-env: &public-env
+  APP_URL: ${LAB_PUBLIC_URL:?set LAB_PUBLIC_URL (https://...) in env/public.env}
+  SESSION_SECURE_COOKIE: "true"
+  TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+  SEO_OPS_LAB_SELF_REGISTRATION: "false"
+
+services:
+  app:
+    environment: *public-env
+  worker:
+    environment: *public-env

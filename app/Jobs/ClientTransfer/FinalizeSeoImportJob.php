@@ -15,6 +15,11 @@ final class FinalizeSeoImportJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** F17: explicit limits below queue retry_after (1200s); not retried automatically. */
+    public int $timeout = 900;
+
+    public int $tries = 1;
+
     public function __construct(public readonly string $runId)
     {
         $this->onQueue('client-transfer');

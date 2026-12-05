@@ -100,6 +100,8 @@ final class WordpressArticleLinksDataset extends BaseDataset
             }
             $link->save();
             $refMap->trackCreated($this->key(), (int) $link->id);
+            // F14: every imported row is mapped so slice retries are idempotent.
+            $refMap->set($ref, 'wp_article_link', (int) $link->id);
 
             $run->recordImported('wordpress_article_links', $ref, $partFile, $recordIndex);
         } catch (\Throwable $e) {

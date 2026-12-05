@@ -243,6 +243,8 @@ final class MediaDataset extends BaseDataset
             $tId = $refMap->get((string) $aRef);
             if ($tId !== null && $tId > 0) {
                 $targetArticleIds[] = $tId;
+            } else {
+                $run->recordWarning('media', $ref, 'Unresolved article reference ['.(string) $aRef.'] on media.article_id', isMissingRef: true);
             }
         }
 
@@ -306,6 +308,8 @@ final class MediaDataset extends BaseDataset
             $refMap->trackCreated($this->key(), (int) $media->id, $context);
 
             $refMap->set($ref, 'media', (int) $media->id);
+            // P0-4: content/meta referencing the source path is rewritten in the remap phase.
+            $refMap->setPath((string) ($record['path'] ?? ''), (string) $media->path);
             $run->recordImported('media', $ref, $partFile, $recordIndex);
         } catch (\Throwable $e) {
             $run->recordFailed('media', $ref, 'DB_ERROR', $e->getMessage(), $partFile, $recordIndex, rawRecord: $record);

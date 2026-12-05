@@ -28,6 +28,7 @@ final class ClientTransferExporter
      */
     public function export(?string $destinationZipPath = null): array
     {
+        $exportStartedAt = new \DateTimeImmutable;
         $exportId = Str::random(12);
         if ($destinationZipPath === null) {
             $dir = storage_path('app/client-transfer/exports');
@@ -81,11 +82,7 @@ final class ClientTransferExporter
                 format: TransferManifest::FORMAT,
                 formatVersion: TransferManifest::CURRENT_VERSION,
                 exportedAt: date('c'),
-                source: [
-                    'app_version' => '1.0.0',
-                    'database_driver' => config('database.default', 'mysql'),
-                    'media_stats' => $mediaManifestData['stats'] ?? null,
-                ],
+                source: \App\Services\ClientTransfer\Manifest\TransferSourceInfo::build($exportStartedAt, $mediaManifestData['stats'] ?? null),
                 datasets: $datasetManifests,
                 media: $mediaManifestData,
             );

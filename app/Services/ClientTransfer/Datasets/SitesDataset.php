@@ -10,14 +10,16 @@ use App\Models\User;
 use App\Services\ClientTransfer\Logging\ImportRun;
 use App\Services\ClientTransfer\Support\BlobManager;
 use App\Services\ClientTransfer\Support\ReferenceMap;
+use App\Services\ClientTransfer\Support\TransferSecretPolicy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 
 final class SitesDataset extends BaseDataset
 {
     /**
-     * Explicit allowlist of durable site and bridge configuration keys.
+     * Explicit allowlist of durable, NON-SECRET site configuration keys.
      * Runtime/cache/snapshot/heartbeat metadata must NEVER be added here.
+     * Bridge credentials are excluded by TransferSecretPolicy (P0-2).
      */
     public const PORTABLE_META_KEYS = [
         'seo_platform',
@@ -25,20 +27,13 @@ final class SitesDataset extends BaseDataset
         'seo_domain_type',
         'seo_industry_context_key',
         'seo_primary_language',
-        'seo_read_token',
-        'seo_migration_token',
-        'seo_sync_callback_secret',
         'wp_home_url',
     ];
 
     /**
-     * Bridge identity tokens that require exact matching and masking in logs.
+     * Bridge identity tokens: never exported, never imported, always masked in logs.
      */
-    public const BRIDGE_TOKEN_KEYS = [
-        'seo_read_token',
-        'seo_migration_token',
-        'seo_sync_callback_secret',
-    ];
+    public const BRIDGE_TOKEN_KEYS = TransferSecretPolicy::SITE_SECRET_META_KEYS;
 
     public function key(): string
     {
@@ -74,7 +69,7 @@ final class SitesDataset extends BaseDataset
 
             foreach ($row->metas as $meta) {
                 $key = (string) $meta->meta_key;
-                if (in_array($key, self::PORTABLE_META_KEYS, true)) {
+                if (in_array($key, self::PORTABLE_META_KEYS, true) && ! TransferSecretPolicy::isSecretSiteMetaKey($key)) {
                     $portableMeta[$key] = $meta->meta_value !== null ? (string) $meta->meta_value : null;
                 }
             }
@@ -120,9 +115,23 @@ final class SitesDataset extends BaseDataset
                 $targetUserId = User::query()->value('id');
             }
 
+            $portableMeta = is_array($record['portable_meta'] ?? null) ? $record['portable_meta'] : [];
+            [$portableMeta, $strippedSecrets] = TransferSecretPolicy::stripSiteSecrets($portableMeta);
+            if ($strippedSecrets !== []) {
+                // Legacy V1 packages carried bridge tokens verbatim. Key names only — never values.
+                $run->recordWarning('sites', $ref, 'SECRET_STRIPPED: package credential keys ['.implode(',', $strippedSecrets).'] were not imported (secret policy).', $partFile, $recordIndex);
+            }
+
             $site = Site::query()->where('domain', $domain)->first();
-            if ($site instanceof Site) {
+            $merged = $site instanceof Site;
+            if ($merged) {
                 $targetSite = $site;
+                // F07: journal previous values so rollback can restore the pre-existing site.
+                $refMap->trackCreated($this->key(), (int) $targetSite->id, [
+                    'kind' => 'merged_site_meta',
+                    'previous_meta' => $this->snapshotPortableMeta($targetSite, array_keys($portableMeta)),
+                ]);
+                $run->recordWarning('sites', $ref, "MERGED_EXISTING_SITE: domain already exists in target as site [{$targetSite->id}]; non-secret portable meta updated, credentials untouched.", $partFile, $recordIndex);
             } else {
                 $targetSite = new Site;
                 $targetSite->domain = $domain;
@@ -139,17 +148,7 @@ final class SitesDataset extends BaseDataset
                 $refMap->trackCreated($this->key(), (int) $targetSite->id);
             }
 
-            $portableMeta = is_array($record['portable_meta'] ?? null) ? $record['portable_meta'] : [];
             $this->restorePortableMeta($targetSite, $portableMeta);
-
-            $validationErrors = $this->validateImportedPortableMeta($targetSite, $ref, $record);
-            if ($validationErrors !== []) {
-                foreach ($validationErrors as $errorMessage) {
-                    $run->recordFailed('sites', $ref, 'VALIDATION', $errorMessage, $partFile, $recordIndex, rawRecord: $this->sanitizeRecordForLogging($record));
-                }
-
-                return;
-            }
 
             $refMap->set($ref, 'site', (int) $targetSite->id);
             $run->recordImported('sites', $ref, $partFile, $recordIndex);
@@ -169,8 +168,41 @@ final class SitesDataset extends BaseDataset
 
     public function rollbackImportedRecord(string $targetKey, array $context = []): void
     {
+        if (($context['kind'] ?? null) === 'merged_site_meta') {
+            // Pre-existing site: restore the previous meta values, never delete the site.
+            foreach ((array) ($context['previous_meta'] ?? []) as $key => $previous) {
+                if (! is_string($key) || TransferSecretPolicy::isSecretSiteMetaKey($key)) {
+                    continue;
+                }
+                SiteMeta::query()->where('site_id', $targetKey)->where('meta_key', $key)->delete();
+                if ($previous !== null) {
+                    SiteMeta::query()->create(['site_id' => (int) $targetKey, 'meta_key' => $key, 'meta_value' => (string) $previous]);
+                }
+            }
+
+            return;
+        }
+
         SiteMeta::query()->where('site_id', $targetKey)->delete();
         parent::rollbackImportedRecord($targetKey, $context);
+    }
+
+    /**
+     * @param  list<string>  $keys
+     * @return array<string, string|null> null = key absent before import
+     */
+    private function snapshotPortableMeta(Site $site, array $keys): array
+    {
+        $snapshot = [];
+        foreach ($keys as $key) {
+            if (! in_array($key, self::PORTABLE_META_KEYS, true)) {
+                continue;
+            }
+            $value = $site->metas()->where('meta_key', $key)->value('meta_value');
+            $snapshot[$key] = $value !== null ? (string) $value : null;
+        }
+
+        return $snapshot;
     }
 
     /**
@@ -183,7 +215,7 @@ final class SitesDataset extends BaseDataset
     protected function restorePortableMeta(Site $site, array $portableMeta): void
     {
         foreach (self::PORTABLE_META_KEYS as $key) {
-            if (! array_key_exists($key, $portableMeta)) {
+            if (TransferSecretPolicy::isSecretSiteMetaKey($key) || ! array_key_exists($key, $portableMeta)) {
                 continue;
             }
 
@@ -206,54 +238,6 @@ final class SitesDataset extends BaseDataset
         }
 
         $site->unsetRelation('metas');
-    }
-
-    /**
-     * Post-import semantic validation for WordPress sites with tokens.
-     * Never leaks raw token values in output messages.
-     *
-     * @param  array<string, mixed>  $record
-     * @return list<string>
-     */
-    public function validateImportedPortableMeta(Site $targetSite, string $ref, array $record): array
-    {
-        $portableMeta = is_array($record['portable_meta'] ?? null) ? $record['portable_meta'] : [];
-        $platform = (string) ($portableMeta['seo_platform'] ?? '');
-
-        $hasTokens = (! empty($portableMeta['seo_read_token']))
-            || (! empty($portableMeta['seo_migration_token']))
-            || (! empty($portableMeta['seo_sync_callback_secret']));
-
-        $isWordPress = $platform === 'wordpress' || $hasTokens;
-        if (! $isWordPress) {
-            return [];
-        }
-
-        $tokensToCheck = [
-            'seo_read_token',
-            'seo_migration_token',
-        ];
-
-        if (array_key_exists('seo_sync_callback_secret', $portableMeta) && (string) $portableMeta['seo_sync_callback_secret'] !== '') {
-            $tokensToCheck[] = 'seo_sync_callback_secret';
-        }
-
-        $errors = [];
-        foreach ($tokensToCheck as $metaKey) {
-            $expected = isset($portableMeta[$metaKey]) ? (string) $portableMeta[$metaKey] : '';
-            if ($expected === '') {
-                continue;
-            }
-
-            $actual = $targetSite->metas()->where('meta_key', $metaKey)->value('meta_value');
-            if ($actual === null) {
-                $errors[] = "Site ref [{$ref}] meta key [{$metaKey}] missing";
-            } elseif ((string) $actual !== $expected) {
-                $errors[] = "Site ref [{$ref}] meta key [{$metaKey}] mismatch";
-            }
-        }
-
-        return $errors;
     }
 
     /**

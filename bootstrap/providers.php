@@ -1,6 +1,8 @@
 <?php
 
 return [
+    // First: lab egress fence must be active before any addon provider boots.
+    App\Providers\LabSafetyServiceProvider::class,
     App\Core\ClientCoreServiceProvider::class,
     App\System\SystemServiceProvider::class,
     App\Providers\AppServiceProvider::class,

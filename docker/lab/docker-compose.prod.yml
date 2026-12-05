@@ -1,0 +1,92 @@
+# SEO-OPS prod-oriented template (NOT a production deployment): code baked into the
+# image (Dockerfile target "prod"), no bind mounts, no dev dependencies, no scheduler,
+# PostgreSQL without a published port. Lab safety stays on: this template is for a
+# staging-like rehearsal on an isolated host. Use with env/prod.env.
+name: ${COMPOSE_PROJECT_NAME:-seo-ops-lab-prod}
+
+x-app-env: &app-env
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_KEY: ${APP_KEY:?}
+  APP_URL: http://127.0.0.1:${LAB_WEB_PORT:-8090}
+  SEO_OPS_LAB_MODE: "true"
+  SEO_OPS_LAB_EGRESS_ALLOW_HOSTS: semantic-api
+  DB_CONNECTION: mysql
+  DB_DRIVER: pgsql
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_SSLMODE: disable
+  DB_DATABASE: seo_ops_lab_core
+  DB_USERNAME: seo_ops_lab_core
+  DB_PASSWORD: ${LAB_CORE_DB_PASSWORD:?}
+  SEO_DB_DATABASE: seo_ops_lab_seo
+  SEO_DB_USERNAME: seo_ops_lab_seo
+  SEO_DB_PASSWORD: ${LAB_SEO_DB_PASSWORD:?}
+  SEEDING_DB_DATABASE: seo_ops_lab_seeding
+  SEEDING_DB_USERNAME: seo_ops_lab_seeding
+  SEEDING_DB_PASSWORD: ${LAB_SEEDING_DB_PASSWORD:?}
+  SOCIAL_AUTOMATION_DB_DATABASE: seo_ops_lab_social
+  SOCIAL_AUTOMATION_DB_USERNAME: seo_ops_lab_social
+  SOCIAL_AUTOMATION_DB_PASSWORD: ${LAB_SOCIAL_DB_PASSWORD:?}
+  QUEUE_CONNECTION: database
+  CACHE_STORE: file
+  SESSION_DRIVER: file
+  MAIL_MAILER: log
+  LOG_CHANNEL: stderr
+  SEMANTIC_URL: http://semantic-api:8088
+  SEMANTIC_ENABLED: "true"          # internal lab semantic-api only (egress allowlist)
+  SEMANTIC_TAGS_ENABLED: "true"
+  SEMANTIC_INTERNAL_API_TOKEN: ${SEMANTIC_INTERNAL_API_TOKEN:?}
+
+services:
+  postgres:
+    extends: { file: docker-compose.yml, service: postgres }
+    command: ["postgres", "-c", "synchronous_commit=on"]
+  app:
+    build:
+      context: ../../..
+      dockerfile: omnichannel-client/docker/lab/Dockerfile
+      target: prod
+    image: seo-ops-lab-php:prod
+    environment: *app-env
+    volumes:
+      - lab_storage:/srv/seo-ops-lab/storage
+      - lab_public:/srv/seo-ops-lab/public
+    networks: [lab]
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+  web:
+    image: nginx:1.27-alpine
+    volumes:
+      - lab_public:/srv/seo-ops-lab/public:ro
+      - lab_storage:/srv/lab-storage:ro
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    ports: ["127.0.0.1:${LAB_WEB_PORT:-8090}:80"]
+    networks: [lab]
+    depends_on: { app: { condition: service_healthy } }
+    restart: unless-stopped
+  worker:
+    image: seo-ops-lab-php:prod
+    command: ["php", "artisan", "queue:work", "--queue=client-transfer", "--timeout=900", "--tries=1", "--sleep=3", "--max-time=3600"]
+    environment: *app-env
+    volumes: [lab_storage:/srv/seo-ops-lab/storage]
+    networks: [lab]
+    depends_on: { app: { condition: service_healthy } }
+    stop_grace_period: 60s
+    restart: unless-stopped
+  semantic-api:
+    extends: { file: docker-compose.yml, service: semantic-api }
+
+networks:
+  lab: { driver: bridge }
+
+volumes:
+  lab_pgdata:
+  lab_storage:
+  lab_public:
+  lab_model_cache:

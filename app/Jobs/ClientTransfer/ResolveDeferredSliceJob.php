@@ -5,23 +5,22 @@ declare(strict_types=1);
 namespace App\Jobs\ClientTransfer;
 
 use App\Models\ClientTransferRun;
-use App\Models\User;
 use App\Services\ClientTransfer\Logging\ImportRun;
+use App\Services\ClientTransfer\Support\DeferredReferenceApplier;
 use App\Services\ClientTransfer\Support\ReferenceMap;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Omnichannel\Addons\Content\Models\SeoArticleHeading;
-use Omnichannel\Addons\ContentProjects\Models\SeoProject;
-use Omnichannel\Addons\ContentProjects\Models\SeoProjectTask;
-use Omnichannel\Addons\SearchFoundation\Models\SeoLinkMap;
-use Omnichannel\Addons\SearchFoundation\Services\KeywordMetaRepository;
 
 final class ResolveDeferredSliceJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    public int $timeout = 900;
+
+    public int $tries = 1;
 
     public function __construct(
         public readonly string $runId,
@@ -37,48 +36,25 @@ final class ResolveDeferredSliceJob implements ShouldQueue
             return;
         }
 
-        $run->update([
-            'phase' => 'resolve_deferred',
-        ]);
+        $run->update(['phase' => 'resolve_deferred']);
 
         $refMap = new ReferenceMap($this->runId);
         $importRun = new ImportRun($this->runId, $refMap);
+        $applier = new DeferredReferenceApplier;
 
         $chunk = $refMap->getDeferredReferencesChunk($this->afterId, limit: 500);
-
-        if (empty($chunk)) {
-            $run->refresh();
-            if ($run->shouldStopTransfer()) {
-                return;
-            }
-
-            ValidateSeoImportJob::dispatch($this->runId)->onQueue('client-transfer');
-
-            return;
-        }
-
         $lastId = $this->afterId;
-
         foreach ($chunk as $item) {
             $lastId = (int) $item['id'];
-            $entityType = (string) $item['entity_type'];
-            $targetId = (int) $item['target_id'];
-            $fieldName = (string) $item['field_name'];
-            $targetRef = (string) $item['target_ref'];
-
-            $resolvedId = $refMap->get($targetRef);
-
-            if ($resolvedId !== null && $resolvedId > 0) {
-                $this->applyResolvedRef($entityType, $targetId, $fieldName, $resolvedId);
-            } else {
-                $importRun->recordWarning(
-                    dataset: $this->datasetForEntity($entityType),
-                    ref: "{$entityType}:{$targetId}",
-                    message: "Unresolved deferred reference [{$targetRef}] on [{$entityType}.{$fieldName}]",
-                    isMissingRef: true,
-                );
-            }
+            // Idempotent: re-applying the same resolved id on retry is harmless.
+            $applier->resolve($item, $refMap, $importRun);
         }
+
+        $stats = $importRun->getDatasetStats();
+        $run->update([
+            'warnings_count' => $run->warnings_count + array_sum(array_column($stats, 'warnings')),
+            'missing_refs_count' => $run->missing_refs_count + array_sum(array_column($stats, 'missing_refs')),
+        ]);
 
         $run->refresh();
         if ($run->shouldStopTransfer()) {
@@ -86,58 +62,13 @@ final class ResolveDeferredSliceJob implements ShouldQueue
         }
 
         if (count($chunk) === 500) {
-            ResolveDeferredSliceJob::dispatch($this->runId, $lastId)->onQueue('client-transfer');
-        } else {
-            ValidateSeoImportJob::dispatch($this->runId)->onQueue('client-transfer');
+            self::dispatch($this->runId, $lastId)->onQueue('client-transfer');
+
+            return;
         }
-    }
 
-    private function applyResolvedRef(string $entityType, int $targetId, string $fieldName, int $resolvedId): void
-    {
-        switch ($entityType) {
-            case 'users':
-                User::query()->where('id', $targetId)->update([$fieldName => $resolvedId]);
-                break;
-
-            case 'article_headings':
-                SeoArticleHeading::query()->where('id', $targetId)->update([$fieldName => $resolvedId]);
-                break;
-
-            case 'seo_projects':
-                SeoProject::query()->where('id', $targetId)->update([$fieldName => $resolvedId]);
-                break;
-
-            case 'seo_project_tasks':
-                SeoProjectTask::query()->where('id', $targetId)->update([$fieldName => $resolvedId]);
-                break;
-
-            case 'link_maps':
-                SeoLinkMap::query()->where('id', $targetId)->update([$fieldName => $resolvedId]);
-                break;
-
-            case 'keyword_meta_site_article':
-            case 'keyword_meta_global_article':
-                try {
-                    $repo = app(KeywordMetaRepository::class);
-                    $repo->set($targetId, $fieldName, (string) $resolvedId);
-                } catch (\Throwable) {
-                    // Ignore if repo not resolvable
-                }
-                break;
-        }
-    }
-
-    private function datasetForEntity(string $entityType): string
-    {
-        return match ($entityType) {
-            'users' => 'users',
-            'article_headings' => 'article_headings',
-            'seo_projects' => 'content_projects',
-            'seo_project_tasks' => 'content_project_tasks',
-            'link_maps' => 'link_maps',
-            'keyword_meta_site_article', 'keyword_meta_global_article' => 'keywords',
-            default => 'unknown',
-        };
+        // Next phase: internal references inside article content/meta (P0-3/P0-4).
+        RemapArticleReferencesSliceJob::dispatch($this->runId, 0)->onQueue('client-transfer');
     }
 
     public function failed(\Throwable $e): void

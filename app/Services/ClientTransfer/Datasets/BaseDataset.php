@@ -39,6 +39,14 @@ abstract class BaseDataset implements DatasetInterface
         $model->newQuery()->whereKey($targetKey)->delete();
     }
 
+    /**
+     * Connection holding this dataset's business rows (ledger + per-record transaction).
+     */
+    public function businessConnection(): ?string
+    {
+        return $this->queryForExport()->getModel()->getConnectionName();
+    }
+
     public function sliceLimit(): int
     {
         return 500;
@@ -84,9 +92,54 @@ abstract class BaseDataset implements DatasetInterface
     {
         return $this->queryForExport()
             ->where('id', '>', $afterId)
+            ->when($this->exportWatermark !== null, fn ($q) => $q->where('id', '<=', $this->exportWatermark))
             ->orderBy('id', 'asc')
             ->limit($limit)
             ->get();
+    }
+
+    /** @var array<string, bool> */
+    private static array $targetColumnCache = [];
+
+    /**
+     * Cached "does the target schema have this column" (additive fields must not
+     * break older targets; one schema query per column per process, not per row).
+     */
+    protected static function targetHasColumn(\Illuminate\Database\Eloquent\Model $model, string $column): bool
+    {
+        $key = $model->getConnectionName().'.'.$model->getTable().'.'.$column;
+
+        return self::$targetColumnCache[$key] ??= \Illuminate\Support\Facades\Schema::connection($model->getConnectionName())->hasColumn($model->getTable(), $column);
+    }
+
+    public static function forgetTargetColumnCache(): void
+    {
+        self::$targetColumnCache = [];
+    }
+
+    /** F19: highest id at export start; rows created later are not exported. */
+    private ?int $exportWatermark = null;
+
+    public function setExportWatermark(?int $watermark): static
+    {
+        $this->exportWatermark = $watermark;
+
+        return $this;
+    }
+
+    /**
+     * Max id at export start, or null when the dataset has no monotonic id
+     * (composite-key datasets page by offset and are not watermarked).
+     */
+    public function currentExportWatermark(): ?int
+    {
+        $model = $this->queryForExport()->getModel();
+        if ($model->getKeyName() !== 'id' || ! $model->getIncrementing()) {
+            return null;
+        }
+        $max = $this->queryForExport()->max('id');
+
+        return $max === null ? 0 : (int) $max;
     }
 
     protected function getRecordIdForSlice(mixed $row, int $currentLastId): int

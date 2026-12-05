@@ -225,8 +225,8 @@ class SiteServiceResource extends Resource
                     ->state(fn (?SiteService $record): string => $record instanceof SiteService ? $record->boundLabel() : '')
                     ->searchable(query: function (Builder $query, string $search): Builder {
                         return $query->where(function (Builder $inner) use ($search): void {
-                            $inner->whereHas('site', fn (Builder $site): Builder => $site->where('domain', 'like', "%{$search}%"))
-                                ->orWhereHas('user', fn (Builder $user): Builder => $user->where('email', 'like', "%{$search}%"));
+                            $inner->whereHas('site', fn (Builder $site): Builder => \App\Support\Database\AccentInsensitiveLike::where($site, 'domain', "%{$search}%"))
+                                ->orWhereHas('user', fn (Builder $user): Builder => \App\Support\Database\AccentInsensitiveLike::where($user, 'email', "%{$search}%"));
                         });
                     }),
 
