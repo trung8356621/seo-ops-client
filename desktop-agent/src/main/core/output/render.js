@@ -191,6 +191,11 @@ function renderEvidence(evidence, labels = {}) {
     const facts = [...factsFrom(d.summary, labels), ...factsFrom(scalars, labels)];
     if (facts.length) blocks.push({ type: 'facts', items: facts });
     for (const [k, v] of Object.entries(d)) {
+      if (Array.isArray(v) && v.length === 0 && !SKIP_KEY.test(k) && !META_KEYS.has(k)) {
+        // An empty record list is a finding (none in this scope), never a silent gap.
+        blocks.push({ type: 'text', text: `${columnLabel(labels, k)}: ${textOf(labels, 'noRecords')}` });
+        continue;
+      }
       if (!Array.isArray(v) || !v.some(isPlainObject)) continue;
       const pag = isPlainObject(d.pagination) ? d.pagination : null;
       const total = pag && Number.isFinite(pag.total) ? pag.total : v.length;

@@ -10,7 +10,7 @@ const SEO_OPS_OUTPUT_LABELS = Object.freeze({
     shown: (shown, total) => `Hiển thị ${shown}/${total} bản ghi.`,
     incomplete: 'Danh sách chưa đầy đủ: còn bản ghi chưa được trả về.',
     moreAvailable: (next) => `Hỏi "xem tiếp" để lấy trang sau (từ vị trí ${next}).`,
-    noRecords: 'không có bản ghi.',
+    noRecords: 'không có bản ghi nào trong phạm vi website đã chọn.',
     references: 'Tham chiếu',
     states: {
       empty: 'Không có bản ghi phù hợp trong phạm vi đã chọn.',

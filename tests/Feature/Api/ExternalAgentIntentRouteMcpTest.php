@@ -12,10 +12,6 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Omnichannel\Addons\AgentRuntime\AgentRuntimeServiceProvider;
-use Omnichannel\Addons\AgentRuntime\Answer\AnswerModelGateway;
-use Omnichannel\Addons\AgentRuntime\Decision\DecisionModelGateway;
-use Omnichannel\Addons\AgentRuntime\Decision\DecisionRequest;
-use Omnichannel\Addons\AgentRuntime\Decision\DecisionResult;
 use Omnichannel\Addons\AgentRuntime\Model\PreparedModelInput;
 use Omnichannel\Addons\AgentRuntime\Retrieval\SeoAccessCredential;
 use Omnichannel\Addons\AgentRuntime\Retrieval\SeoAccessExecutor;
@@ -70,8 +66,9 @@ final class ExternalAgentIntentRouteMcpTest extends TestCase
             }
         });
         $this->models = new IntentRouteModelSpy();
-        $this->app->instance(DecisionModelGateway::class, $this->models);
-        $this->app->instance(AnswerModelGateway::class, $this->models);
+        // The retired server Decision/Answer gateways no longer exist: no read can reach a server answer model.
+        self::assertFalse($this->app->bound('Omnichannel\Addons\AgentRuntime\Decision\DecisionModelGateway'));
+        self::assertFalse($this->app->bound('Omnichannel\Addons\AgentRuntime\Answer\AnswerModelGateway'));
     }
 
     public function test_tool_is_listed_for_seo_analysis_scope_in_both_name_styles(): void
@@ -166,6 +163,28 @@ final class ExternalAgentIntentRouteMcpTest extends TestCase
         self::assertSame(1, $result['execution_trace']['routing_passes']);
         self::assertNotNull($result['execution_trace']['structured_rag']);
         self::assertSame(0, $this->models->calls);
+    }
+
+    public function test_change_request_on_a_structured_rag_site_carries_read_mode(): void
+    {
+        config()->set('agent-runtime-structured-rag.internal', ['mode' => 'on', 'site_ids' => '301', 'shadow_sample_rate' => 0.0]);
+        $this->route(['keywords', 'keywords.landscape']);
+        $result = $this->payload($this->tool($this->key(301), 'seo.intent_route', [
+            'question' => 'Xóa các từ khóa trùng trong bức tranh từ khóa của website',
+        ]));
+
+        self::assertSame('on', $result['routing']['structured_rag_mode']);
+        self::assertTrue($result['read_mode']['change_requested']);
+        self::assertFalse($result['read_mode']['changes_applied']);
+        self::assertStringStartsWith('Chế độ đọc: chưa có thay đổi nào được áp dụng.', $result['read_mode']['notice']);
+        self::assertSame(0, $this->models->calls);
+    }
+
+    public function test_read_question_has_no_read_mode(): void
+    {
+        $this->route(['keywords', 'keywords.landscape']);
+        $result = $this->payload($this->tool($this->key(301), 'seo.intent_route', ['question' => 'Bức tranh từ khóa của website']));
+        self::assertNull($result['read_mode'] ?? null);
     }
 
     public function test_missing_question_is_a_validation_error(): void
@@ -265,23 +284,10 @@ final class IntentRouteScriptedEvaluator implements WeightedRouteEvaluator
     }
 }
 
-final class IntentRouteModelSpy implements DecisionModelGateway, AnswerModelGateway
+/** Counter kept for the routing-only assertions; nothing in the runtime can call a server model now. */
+final class IntentRouteModelSpy
 {
     public int $calls = 0;
-
-    public function decide(DecisionRequest $request): DecisionResult
-    {
-        $this->calls++;
-
-        return new DecisionResult(false, '', 'test_must_not_call_decision');
-    }
-
-    public function complete(int $userId, PreparedModelInput $input, array $options = []): string
-    {
-        $this->calls++;
-
-        return '{}';
-    }
 }
 
 final class IntentRouteTransport implements SeoAccessTransport
