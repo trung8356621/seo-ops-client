@@ -102,16 +102,29 @@ final class ExternalAgentManagerController
 
     public function operations(Request $request): JsonResponse
     {
-        [, , $deny] = $this->guard($request);
+        [, $verdict, $deny] = $this->guard($request);
         if ($deny !== null) {
             return $deny;
+        }
+
+        $keys = ['queue.pending', 'queue.failed_24h', 'queue.by_queue', 'failed_jobs', 'schedule', 'events'];
+
+        // Queue / failed-job / schedule metrics are system-wide (not tenant-filtered). Only a system administrator
+        // may see them; an ordinary Manager gets "unavailable" until tenant filtering exists.
+        if (! $this->isSystemAdministrator($verdict['user'] ?? null)) {
+            return $this->json([
+                'tenant_scoped' => false,
+                'system_wide' => 'restricted',
+                'data' => (object) [],
+                'availability' => $this->allUnavailable($keys, 'System-wide operations metrics require a system administrator; tenant-scoped filtering is not supported yet.'),
+            ]);
         }
 
         $detail = (string) config('external_agent.manager_operations', 'counts');
         if ($detail === 'off') {
             return $this->json([
                 'data' => (object) [],
-                'availability' => $this->allUnavailable(['queue.pending', 'queue.failed_24h', 'queue.by_queue', 'failed_jobs', 'schedule', 'events'], 'Operations view is disabled by configuration.'),
+                'availability' => $this->allUnavailable($keys, 'Operations view is disabled by configuration.'),
             ]);
         }
 
@@ -132,6 +145,7 @@ final class ExternalAgentManagerController
 
         return $this->json([
             'tenant_scoped' => false,
+            'system_wide' => 'allowed',
             'detail' => $detail,
             'data' => $data,
             'availability' => $availability,
@@ -437,6 +451,14 @@ final class ExternalAgentManagerController
         } catch (\Throwable) {
             return [[], false, 'Sessions could not be read.'];
         }
+    }
+
+    /**
+     * Owners are tenant (account) owners; only users.role = admin administers the whole installation.
+     */
+    private function isSystemAdministrator(?User $user): bool
+    {
+        return $user !== null && (string) $user->role === User::ROLE_ADMIN && ! $user->isSystemUser();
     }
 
     private function safeRank(SeoRoleAssignment $roles, User $user): ?string

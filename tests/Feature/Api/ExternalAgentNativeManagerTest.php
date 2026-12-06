@@ -366,6 +366,53 @@ final class ExternalAgentNativeManagerTest extends TestCase
             ->assertJsonPath('availability.events.status', 'unavailable');
     }
 
+    public function test_system_wide_queue_metrics_are_hidden_from_tenant_owners_and_managers(): void
+    {
+        $manager = app(ExternalAgentConnectionManager::class);
+        foreach ([$this->owner, $this->staffManager] as $user) {
+            $key = $manager->createDesktopManager('Desk '.$user->id, (int) $user->id)['raw_key'];
+            $res = $this->withHeader('Authorization', 'Bearer '.$key)->getJson('/api/v1/external-agent/manager/operations')
+                ->assertOk()
+                ->assertJsonPath('system_wide', 'restricted');
+            foreach (['queue.pending', 'queue.failed_24h', 'queue.by_queue', 'failed_jobs', 'schedule'] as $metric) {
+                self::assertSame('unavailable', $res->json('availability')[$metric]['status'] ?? null, $metric);
+            }
+            self::assertSame([], (array) $res->json('data'), 'no system-wide numbers leak to a tenant');
+        }
+    }
+
+    public function test_filament_create_and_edit_flow_for_desktop_manager_keys(): void
+    {
+        // Same calls as CreateAiConnection (audience = desktop_manager) and EditExternalAgentApiConnection::save().
+        $manager = app(ExternalAgentConnectionManager::class);
+        $created = $manager->createDesktopManager('Desk UI', (int) $this->staffManager->id, ExternalAgentConnection::SITE_MODE_EXCLUDE, [102]);
+        $conn = $created['connection'];
+        $manager->setActive($conn, false);
+        $conn = $conn->fresh();
+        self::assertSame(ExternalAgentConnection::AUDIENCE_DESKTOP_MANAGER, $conn->audienceType());
+        self::assertSame(['seo:analysis:read'], array_values((array) $conn->scopes));
+        self::assertSame([101, 103], app(ExternalAgentResourceScope::class)->effectiveSiteIds($conn));
+        self::assertSame(ExternalAgentConnection::STATUS_INACTIVE, $conn->status);
+
+        // Removing an exclusion widens the key: refused unless "confirm widen" is ticked.
+        try {
+            $manager->updateSiteRule($conn, ExternalAgentConnection::SITE_MODE_EXCLUDE, []);
+            self::fail('widening without confirmation must be refused');
+        } catch (InvalidArgumentException) {
+        }
+        $wide = $manager->updateSiteRule($conn->fresh(), ExternalAgentConnection::SITE_MODE_EXCLUDE, [], allowWiden: true);
+        self::assertSame([101, 102, 103], app(ExternalAgentResourceScope::class)->effectiveSiteIds($wide));
+
+        // Include one site narrows without confirmation; the raw key is never rotated by an edit.
+        $one = $manager->updateSiteRule($wide, ExternalAgentConnection::SITE_MODE_INCLUDE, [], 103);
+        self::assertSame([103], app(ExternalAgentResourceScope::class)->effectiveSiteIds($one));
+        self::assertSame($conn->key_hash, $one->fresh()->key_hash);
+
+        // A planner cannot be given a Desktop Manager key from the UI either.
+        $this->expectException(InvalidArgumentException::class);
+        $manager->createDesktopManager('Desk planner', (int) $this->staffPlanner->id);
+    }
+
     public function test_site_rule_changes_never_widen_silently(): void
     {
         $manager = app(ExternalAgentConnectionManager::class);
