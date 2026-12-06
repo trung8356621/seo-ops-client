@@ -35,14 +35,16 @@ Transport, URL (`%%MCP_SERVER_URL%%`), authentication, `X-Site-Id`, scope refres
 
 **Site selection**: pass `site_id` on every `seo.*` call unless the connection is scoped to one site (`connection.site_id` not null) or the account has exactly one site. Otherwise call `seo.site_list` and ask the user which website when the request does not name it. Never analyse a site the user did not ask about.
 
+**Data language**: `seo.site_list` returns each website's `primary_language` and configured `languages`. Pass `data_language` with `site_id` on analysis calls. Omit it only to use the website primary language; use `all` only when the user asks for a cross-language view. This filters website data and is independent from the language used to answer the user. Keep the same `data_language` on follow-up and additional retrieval calls.
+
 ## 3. Tool reference
 
 ### `seo.site_list` (`seo:analysis:read`)
 - Input: none.
-- Output: `sites` [{`site_id`, `site_ref`, `domain`, `status`}], `connection_site_id`, `total`.
+- Output: `sites` [{`site_id`, `site_ref`, `domain`, `status`, `primary_language`, `languages` [{`code`, `label`}]}], `connection_site_id`, `total`.
 
 ### `seo.data_read` (`seo:analysis:read`)
-One bounded resource per call. Required: `resource`. Optional: `site_id`, `task`, `article_ref`, `topic_ref`, `keyword_ref`, `query`, `search_mode`, `status`, `projection`, `period`, `limit` (1–100), `offset`, `page`.
+One bounded resource per call. Required: `resource`. Optional: `site_id`, `data_language`, `task`, `article_ref`, `topic_ref`, `keyword_ref`, `query`, `search_mode`, `status`, `projection`, `period`, `limit` (1–100), `offset`, `page`.
 
 **List pages.** A list call (`articles`, `topics`, `keywords`, `keyword_inventory` without a `*_ref`) delivers at most **25 records per call**; a larger `limit` is applied as 25 and reported (`pagination.limit_capped: true`, `cap_reason`). Continue with the exact value the response gives:
 - `articles` (including `task: low_score` / `high_score`): `offset` (0-based). Next call: `offset = pagination.next_offset`.
@@ -68,7 +70,7 @@ Output: `site_ref`, `resource`, `capability`, `parameters` (as applied), `status
 
 ### `seo.context_prepare` (`seo:analysis:read`)
 Optional shortcut. SEO-OPS Structured RAG reads the question, plans several resources and returns bounded evidence. Use it when you want one call for a broad question; use `seo.data_read` when you already know which data you need.
-- Input: `question` (required), `site_id`, `history` (last ≤ 6 {`role`, `content`}; only resolves references, never evidence), `include_model_input` (default false).
+- Input: `question` (required), `site_id`, `data_language`, `history` (last ≤ 6 {`role`, `content`}; only resolves references, never evidence), `include_model_input` (default false).
 - Output: `status` (`no_retrieval_required`, `missing_capability`, `dataset_requested` + `next_tool`, `direct_response_ready`, `model_input_ready`), `query_understanding`, `data_requirements`, `selected_capabilities`, `retrieval_parameters`, `retrieved_evidence` {`sources`}, `retrieval_limitations`, `missing_data_requirements`, `context_budget`, `direct_response`, `stage_timing_ms`, `model_execution` (always not called), optional `model_input` (`stage`, `messages`; `export_text` is not repeated: `export_text_omitted` gives its size and how to rebuild it from `messages`).
 - Its routing is a deterministic baseline. If `selected_capabilities` do not match the question, call `seo.data_read` yourself.
 - **Entity resolution.** When the question names an entity (quoted phrase, "bài …", typed ref), `query_understanding.resolution_trace` shows how it was resolved: `explicit_type` (type word the user wrote, wins over guesses and history), `inferred_type`, `lookup_sources` (keyword exact → topic name → article title, each with candidate counts), `search_mode`, `candidates` (stable refs), `selected` {`ref`, `reason`}, `limitations`, and `status`:
@@ -86,7 +88,7 @@ Optional shortcut. SEO-OPS Structured RAG reads the question, plans several reso
 
 ### `seo.intent_route` (`seo:analysis:read`)
 SEO-OPS Semantic Router for one question: the routing, implicit skill and context preparation of the SEO-OPS Internal Agent, stopped before any model. Call it first for a natural-language question unless your client already gave you its result.
-- Input: `question` (required), `site_id`, `history` (last ≤ 6 {`role`, `content`}; only resolves references, never evidence), `include_evidence` (default true).
+- Input: `question` (required), `site_id`, `data_language`, `history` (last ≤ 6 {`role`, `content`}; only resolves references, never evidence), `include_evidence` (default true).
 - Output: `routing` {`status`, `outcome` (`confident` / `ambiguous` / `none` / `unsupported` / `rejected` / `unavailable`), `capability`, `secondary_capabilities`, `module`, `operation`, `family` (`READ` / `IMPROVE`), `score`, `candidates`, `routing_version`, `structured_rag_mode`}, `skill` {`id`, `label`, `skill_section`}, `context` {`status`, `language`, `direct_response`, `evidence` {`sources`}, `limitations`, `context_budget`, `message`, `failure_code`}, `provider_policy`, `execution_trace` (`router`, `tools`, `routing_passes`, `context_retrievals`), `model_execution` (always not called).
 - `provider_policy`:
   - `provider_with_context` — answer from `context` (`direct_response` = verified facts; `evidence` = bounded records with refs). Do not call `seo.data_read` / `seo.context_prepare` for the same data; call them only for data the context lacks, and say why.

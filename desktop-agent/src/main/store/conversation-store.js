@@ -6,20 +6,22 @@ const path = require('node:path');
 
 /**
  * Local conversation history, isolated per SEO-OPS profile (server + connection), website and provider:
- *   <root>/<profileId>/site-<siteId>/<provider>/<conversationId>.json
- * A conversation is bound to one site and one provider; its provider session id is never reused elsewhere.
+ *   <root>/<profileId>/site-<siteId>/language-<code>/<provider>/<conversationId>.json
+ * A conversation is bound to one site, data language and provider; its provider session id is never reused elsewhere.
  */
 class ConversationStore {
   constructor(root) { this.root = root; }
 
-  dir(profileId, siteId, provider) {
-    assertSlug(profileId); assertSlug(provider);
+  dir(profileId, siteId, dataLanguage, provider) {
+    if (provider === undefined) { provider = dataLanguage; dataLanguage = 'all'; }
+    assertSlug(profileId); assertSlug(dataLanguage); assertSlug(provider);
     if (!Number.isInteger(siteId) || siteId <= 0) throw new Error('invalid site id');
-    return path.join(this.root, profileId, `site-${siteId}`, provider);
+    return path.join(this.root, profileId, `site-${siteId}`, `language-${dataLanguage}`, provider);
   }
 
-  list(profileId, siteId, provider) {
-    const dir = this.dir(profileId, siteId, provider);
+  list(profileId, siteId, dataLanguage, provider) {
+    if (provider === undefined) { provider = dataLanguage; dataLanguage = 'all'; }
+    const dir = this.dir(profileId, siteId, dataLanguage, provider);
     if (!fs.existsSync(dir)) return [];
     return fs.readdirSync(dir).filter((f) => f.endsWith('.json'))
       .map((f) => this.readFile(path.join(dir, f)))
@@ -28,10 +30,11 @@ class ConversationStore {
       .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   }
 
-  create(profileId, siteId, provider) {
+  create(profileId, siteId, dataLanguage, provider) {
+    if (provider === undefined) { provider = dataLanguage; dataLanguage = 'all'; }
     const conv = {
       id: crypto.randomUUID(),
-      profileId, siteId, provider,
+      profileId, siteId, dataLanguage, provider,
       providerSessionId: null,
       title: 'Hội thoại mới',
       createdAt: new Date().toISOString(),
@@ -42,15 +45,16 @@ class ConversationStore {
     return conv;
   }
 
-  get(profileId, siteId, provider, id) {
+  get(profileId, siteId, dataLanguage, provider, id) {
+    if (id === undefined) { id = provider; provider = dataLanguage; dataLanguage = 'all'; }
     assertSlug(id);
-    const conv = this.readFile(path.join(this.dir(profileId, siteId, provider), `${id}.json`));
-    if (!conv || conv.profileId !== profileId || conv.siteId !== siteId || conv.provider !== provider) return null;
+    const conv = this.readFile(path.join(this.dir(profileId, siteId, dataLanguage, provider), `${id}.json`));
+    if (!conv || conv.profileId !== profileId || conv.siteId !== siteId || conv.dataLanguage !== dataLanguage || conv.provider !== provider) return null;
     return conv;
   }
 
   save(conv) {
-    const dir = this.dir(conv.profileId, conv.siteId, conv.provider);
+    const dir = this.dir(conv.profileId, conv.siteId, conv.dataLanguage, conv.provider);
     fs.mkdirSync(dir, { recursive: true });
     conv.updatedAt = new Date().toISOString();
     const file = path.join(dir, `${conv.id}.json`);
@@ -58,9 +62,10 @@ class ConversationStore {
     fs.renameSync(file + '.tmp', file);
   }
 
-  remove(profileId, siteId, provider, id) {
+  remove(profileId, siteId, dataLanguage, provider, id) {
+    if (id === undefined) { id = provider; provider = dataLanguage; dataLanguage = 'all'; }
     assertSlug(id);
-    const file = path.join(this.dir(profileId, siteId, provider), `${id}.json`);
+    const file = path.join(this.dir(profileId, siteId, dataLanguage, provider), `${id}.json`);
     if (fs.existsSync(file)) fs.unlinkSync(file);
   }
 

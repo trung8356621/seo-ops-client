@@ -119,12 +119,12 @@ app.whenReady().then(() => {
   handle('seoops:state', () => service.seoView());
   handle('providers:list', () => service.listProviders());
   handle('providers:start', (provider) => service.runtime(str(provider, 64)).then((c) => c.info));
-  handle('conv:list', (siteId, provider) => service.listConversations(int(siteId), str(provider, 64)));
-  handle('conv:create', (siteId, provider) => service.createConversation(int(siteId), str(provider, 64)));
-  handle('conv:get', (siteId, provider, id) => service.getConversation(int(siteId), str(provider, 64), str(id, 64)));
-  handle('conv:delete', (siteId, provider, id) => service.deleteConversation(int(siteId), str(provider, 64), str(id, 64)));
+  handle('conv:list', (siteId, dataLanguage, provider) => service.listConversations(int(siteId), str(dataLanguage, 16), str(provider, 64)));
+  handle('conv:create', (siteId, dataLanguage, provider) => service.createConversation(int(siteId), str(dataLanguage, 16), str(provider, 64)));
+  handle('conv:get', (siteId, dataLanguage, provider, id) => service.getConversation(int(siteId), str(dataLanguage, 16), str(provider, 64), str(id, 64)));
+  handle('conv:delete', (siteId, dataLanguage, provider, id) => service.deleteConversation(int(siteId), str(dataLanguage, 16), str(provider, 64), str(id, 64)));
   handle('chat:send', (req) => service.send({
-    siteId: int(req && req.siteId), provider: str(req && req.provider, 64), conversationId: str(req && req.conversationId, 64), text: str(req && req.text, 8000),
+    siteId: int(req && req.siteId), dataLanguage: str(req && req.dataLanguage, 16), provider: str(req && req.provider, 64), conversationId: str(req && req.conversationId, 64), text: str(req && req.text, 8000),
   }));
   handle('chat:cancel', (conversationId) => service.cancel(str(conversationId, 64)));
   handle('perm:resolve', (provider, requestKey, allow) => service.resolvePermission(str(provider, 64), str(requestKey, 64), allow === true));

@@ -29,7 +29,10 @@ function start(port = 0) {
         const result = {
           initialize: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fake-seo-ops', version: '0' }, connection: { id: 1, name: 'fake-readonly', scopes: ['seo:analysis:read'], read_only: true, account_owner_id: 1, site_id: null } },
           'tools/list': { tools: toolNames.map((name) => ({ name, description: `Read-only ${name} (fake)`, inputSchema: { type: 'object', properties: { site_id: { type: 'integer' } } } })) },
-          'tools/call': { structuredContent: { sites: [{ site_id: 5, domain: 'site5.test', status: 'active' }, { site_id: 7, domain: 'site7.test', status: 'active' }], connection_site_id: null } },
+          'tools/call': { structuredContent: { sites: [
+            { site_id: 5, domain: 'site5.test', status: 'active', primary_language: 'vi', languages: [{ code: 'vi', label: 'Tiếng Việt' }, { code: 'en', label: 'English' }] },
+            { site_id: 7, domain: 'site7.test', status: 'active', primary_language: 'en', languages: [{ code: 'en', label: 'English' }] },
+          ], connection_site_id: null } },
         }[msg.method];
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }));

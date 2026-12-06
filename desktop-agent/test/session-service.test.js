@@ -11,7 +11,7 @@ const { AcpConnection } = require('../src/main/acp/acp-client');
 
 const MOCK = path.join(__dirname, 'mock-acp-agent.js');
 
-function fakeSeoOps({ readOnly = true, sites = [{ site_id: 5, domain: 'a.test', status: 'active' }] } = {}) {
+function fakeSeoOps({ readOnly = true, sites = [{ site_id: 5, domain: 'a.test', status: 'active', primary_language: 'vi', languages: [{ code: 'vi', label: 'Tiếng Việt' }, { code: 'en', label: 'English' }] }] } = {}) {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     if (url.endsWith('/context')) return { ok: true, json: async () => ({ version: 'v', content_sha256: 'c', files: [] }) };
@@ -75,4 +75,21 @@ test('write-capable connection keys are refused', async () => {
   const { fetchImpl } = fakeSeoOps({ readOnly: false });
   const { svc } = service(fetchImpl);
   await assert.rejects(svc.connectSeoOps(), (e) => e.kind === 'permission_denied');
+});
+
+test('data language isolates conversations and workspaces', async () => {
+  const { fetchImpl } = fakeSeoOps();
+  const { svc } = service(fetchImpl);
+  const state = await svc.connectSeoOps();
+  assert.equal(state.sites[0].primaryLanguage, 'vi');
+  assert.deepEqual(state.sites[0].languages.map((x) => x.code), ['vi', 'en']);
+  const vi = svc.createConversation(5, 'vi', 'mock-acp');
+  const en = svc.createConversation(5, 'en', 'mock-acp');
+  assert.equal(svc.listConversations(5, 'vi', 'mock-acp').length, 1);
+  assert.equal(svc.listConversations(5, 'en', 'mock-acp').length, 1);
+  assert.notEqual(svc.workspaceDir(5, 'vi', 'mock-acp'), svc.workspaceDir(5, 'en', 'mock-acp'));
+  assert.equal(vi.dataLanguage, 'vi');
+  assert.equal(en.dataLanguage, 'en');
+  assert.throws(() => svc.createConversation(5, 'fr', 'mock-acp'), (e) => e.kind === 'permission_denied');
+  svc.shutdown();
 });

@@ -38,6 +38,8 @@ final class ExternalAgentMcpController
 
     private ?int $activeConnectionId = null;
 
+    private ?string $requestDataLanguage = null;
+
     public function info(Request $request): JsonResponse
     {
         $context = $this->resolveContext($request);
@@ -60,6 +62,8 @@ final class ExternalAgentMcpController
 
     public function handle(Request $request): Response
     {
+        $headerLanguage = trim((string) $request->header('X-SEO-OPS-Data-Language', ''));
+        $this->requestDataLanguage = $headerLanguage !== '' ? strtolower($headerLanguage) : null;
         $context = $this->resolveContext($request);
         if (! $context instanceof ExternalAgentContext) {
             return $this->unauthorized();
@@ -173,6 +177,10 @@ final class ExternalAgentMcpController
             return $this->rpcError($id, -32002, 'SEO Analysis MCP provider is not available.', 503);
         }
 
+        if ($this->requestDataLanguage !== null && ! array_key_exists('data_language', $arguments)
+            && in_array($toolName, ['seo.intent_route', 'seo.data_read', 'seo.context_prepare', 'seo.dataset_export'], true)) {
+            $arguments['data_language'] = $this->requestDataLanguage;
+        }
         $provider = app(ExternalAgentSeoAnalysisProvider::class);
         try {
             $result = match ($toolName) {
@@ -848,6 +856,7 @@ final class ExternalAgentMcpController
                 'type' => 'object',
                 'properties' => [
                     'site_id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'Website ID. Optional when the connection is scoped to one site.'],
+                    'data_language' => ['type' => 'string', 'description' => 'Website data language code from seo.site_list, or all. Defaults to the website primary language. Independent from the reply language.'],
                     'question' => ['type' => 'string', 'description' => 'The user question (current message, max 2000 characters).'],
                     'history' => [
                         'type' => 'array',
@@ -886,6 +895,7 @@ final class ExternalAgentMcpController
                     'type' => 'object',
                     'properties' => [
                         'site_id' => $site,
+                        'data_language' => ['type' => 'string', 'description' => 'Website data language code from seo.site_list, or all. Defaults to primary language.'],
                         'resource' => ['type' => 'string', 'enum' => ['site', 'articles', 'keyword_inventory', 'keywords', 'topics', 'internal_links', 'external_links', 'content_projects']],
                         'task' => ['type' => 'string', 'enum' => ['low_score', 'high_score', 'relationship_context', 'improve'], 'description' => 'articles only: low_score / high_score = audit ranking of published posts; relationship_context = articles + relationship evidence; improve = improvement candidates.'],
                         'article_ref' => ['type' => 'string', 'description' => 'articles: article:<id> for one article detail.'],
@@ -911,6 +921,7 @@ final class ExternalAgentMcpController
                     'type' => 'object',
                     'properties' => [
                         'site_id' => $site,
+                        'data_language' => ['type' => 'string', 'description' => 'Website data language code from seo.site_list, or all. Defaults to primary language.'],
                         'question' => ['type' => 'string', 'description' => 'The user question (current message).'],
                         'history' => [
                             'type' => 'array',

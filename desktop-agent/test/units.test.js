@@ -37,11 +37,12 @@ test('permission policy: native and agy-qualified SEO-OPS names map to the canon
   }
 });
 
-test('mcp server entry asks SEO-OPS for native tool names and keeps site pinning', () => {
-  const entry = new SeoOpsMcpClient({ baseUrl: 'https://seo-ops.example', apiKey: 'k' }).mcpServerEntry(5);
+test('mcp server entry asks SEO-OPS for native tool names and keeps site/language pinning', () => {
+  const entry = new SeoOpsMcpClient({ baseUrl: 'https://seo-ops.example', apiKey: 'k' }).mcpServerEntry(5, 'en');
   const h = Object.fromEntries(entry.headers.map((x) => [x.name, x.value]));
   assert.equal(h['X-SEO-OPS-Tool-Names'], 'native');
   assert.equal(h['X-Site-Id'], '5');
+  assert.equal(h['X-SEO-OPS-Data-Language'], 'en');
   assert.equal(entry.name, 'seo-ops');
 });
 

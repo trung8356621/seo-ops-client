@@ -18,13 +18,14 @@ class SeoOpsMcpClient {
 
   get discoveryUrl() { return `${this.baseUrl}/api/v1/external-agent/context`; }
 
-  async rpc(method, params, { siteId = null } = {}) {
+  async rpc(method, params, { siteId = null, dataLanguage = null } = {}) {
     const headers = {
       'Content-Type': 'application/json',
       Accept: 'application/json, text/event-stream',
       Authorization: `Bearer ${this.apiKey}`,
     };
     if (siteId) headers['X-Site-Id'] = String(siteId);
+    if (dataLanguage) headers['X-SEO-OPS-Data-Language'] = String(dataLanguage);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     let res;
@@ -77,9 +78,9 @@ class SeoOpsMcpClient {
    * one question (`seo.intent_route`, no model on the server). Called by the Desktop main process BEFORE a native
    * provider runs, so routing never depends on the provider choosing to call a tool.
    */
-  async intentRoute(siteId, question, history = []) {
+  async intentRoute(siteId, dataLanguage, question, history = []) {
     try {
-      const result = await this.rpc('tools/call', { name: 'seo.intent_route', arguments: { site_id: siteId, question, history } }, { siteId });
+      const result = await this.rpc('tools/call', { name: 'seo.intent_route', arguments: { site_id: siteId, data_language: dataLanguage, question, history } }, { siteId, dataLanguage });
       const data = result && (result.structuredContent || parseText(result));
       if (!data || typeof data !== 'object') throw new SeoOpsError('provider_error', 'Unexpected seo.intent_route response.');
       return data;
@@ -92,7 +93,7 @@ class SeoOpsMcpClient {
   }
 
   /** ACP HTTP MCP server entry for a session, pinned to one site, with native (dot-free) tool names. */
-  mcpServerEntry(siteId) {
+  mcpServerEntry(siteId, dataLanguage) {
     return {
       type: 'http',
       name: 'seo-ops',
@@ -100,6 +101,7 @@ class SeoOpsMcpClient {
       headers: [
         { name: 'Authorization', value: `Bearer ${this.apiKey}` },
         { name: 'X-Site-Id', value: String(siteId) },
+        ...(dataLanguage ? [{ name: 'X-SEO-OPS-Data-Language', value: String(dataLanguage) }] : []),
         // B-08: native runtimes (agy) drop dotted tool names; ask SEO-OPS for the dot-free catalog only.
         { name: 'X-SEO-OPS-Tool-Names', value: 'native' },
       ],

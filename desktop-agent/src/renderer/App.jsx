@@ -49,6 +49,7 @@ export default function App() {
   const [providers, setProviders] = useState([]);
   const [provider, setProvider] = useState('');
   const [siteId, setSiteId] = useState(null);
+  const [dataLanguage, setDataLanguage] = useState('');
   const [conversations, setConversations] = useState([]);
   const [conv, setConv] = useState(null);
   const [live, setLive] = useState(null); // in-flight assistant turn
@@ -75,19 +76,22 @@ export default function App() {
     try {
       const state = await unwrap(api.connect());
       setSeo(state);
-      setSiteId((cur) => cur ?? (state.sites[0] ? state.sites[0].siteId : null));
+      const nextSiteId = siteId ?? (state.sites[0] ? state.sites[0].siteId : null);
+      const nextSite = state.sites.find((s) => s.siteId === nextSiteId);
+      setSiteId(nextSiteId);
+      setDataLanguage(nextSite?.primaryLanguage || nextSite?.languages?.[0]?.code || 'all');
     } catch (err) {
       setSeo({ connected: false });
       setSeoError(err.message);
     }
-  }, []);
+  }, [siteId]);
 
   useEffect(() => { if (settings && settings.keyConfigured && !seo.connected) connect(); }, [settings]); // eslint-disable-line
 
   const loadConversations = useCallback(async () => {
-    if (!seo.connected || !siteId || !provider) { setConversations([]); return; }
-    setConversations(await unwrap(api.listConversations(siteId, provider)));
-  }, [seo.connected, siteId, provider]);
+    if (!seo.connected || !siteId || !dataLanguage || !provider) { setConversations([]); return; }
+    setConversations(await unwrap(api.listConversations(siteId, dataLanguage, provider)));
+  }, [seo.connected, siteId, dataLanguage, provider]);
 
   useEffect(() => { setConv(null); loadConversations().catch((e) => setNotice(e.message)); }, [loadConversations]);
 
@@ -120,12 +124,12 @@ export default function App() {
 
   const openConversation = async (id) => {
     setLive(null);
-    setConv(await unwrap(api.getConversation(siteId, provider, id)));
+    setConv(await unwrap(api.getConversation(siteId, dataLanguage, provider, id)));
   };
 
   const newConversation = async () => {
     setLive(null);
-    const c = await unwrap(api.createConversation(siteId, provider));
+    const c = await unwrap(api.createConversation(siteId, dataLanguage, provider));
     setConv(c);
     loadConversations();
   };
@@ -137,8 +141,8 @@ export default function App() {
     setNotice(null);
     setConv((c) => ({ ...c, messages: [...c.messages, { role: 'user', text }] }));
     setLive({ text: '', tools: [], approvals: [], thinking: false, status: 'running', startedAt: Date.now() });
-    const res = await api.send({ siteId, provider, conversationId: conv.id, text });
-    const refreshed = await unwrap(api.getConversation(siteId, provider, conv.id));
+    const res = await api.send({ siteId, dataLanguage, provider, conversationId: conv.id, text });
+    const refreshed = await unwrap(api.getConversation(siteId, dataLanguage, provider, conv.id));
     setConv(refreshed);
     setLive(null);
     if (!res.ok) setNotice(ERROR_TEXT[res.error.kind] || res.error.message);
@@ -180,6 +184,7 @@ export default function App() {
 
   const providerInfo = providers.find((p) => p.id === provider);
   const site = useMemo(() => (seo.sites || []).find((s) => s.siteId === siteId), [seo, siteId]);
+  const languageLabel = dataLanguage === 'all' ? 'Tất cả ngôn ngữ' : (site?.languages || []).find((x) => x.code === dataLanguage)?.label || dataLanguage;
   const running = live && live.status === 'running';
 
   return (
@@ -201,9 +206,23 @@ export default function App() {
 
         <section>
           <div className="label">Website</div>
-          <select value={siteId ?? ''} onChange={(e) => setSiteId(Number(e.target.value) || null)} disabled={!seo.connected}>
+          <select value={siteId ?? ''} onChange={(e) => {
+            const nextId = Number(e.target.value) || null;
+            const nextSite = (seo.sites || []).find((s) => s.siteId === nextId);
+            setSiteId(nextId);
+            setDataLanguage(nextSite?.primaryLanguage || nextSite?.languages?.[0]?.code || 'all');
+          }} disabled={!seo.connected}>
             {(seo.sites || []).map((s) => <option key={s.siteId} value={s.siteId}>{s.domain} (#{s.siteId})</option>)}
           </select>
+        </section>
+
+        <section>
+          <div className="label">Ngôn ngữ dữ liệu</div>
+          <select value={dataLanguage} onChange={(e) => setDataLanguage(e.target.value)} disabled={!seo.connected || !site}>
+            {(site?.languages || []).map((language) => <option key={language.code} value={language.code}>{language.label}{language.code === site.primaryLanguage ? ' · chính' : ''}</option>)}
+            <option value="all">Tất cả ngôn ngữ</option>
+          </select>
+          <div className="small muted">Không thay đổi ngôn ngữ giao tiếp của Agent.</div>
         </section>
 
         <section>
@@ -239,7 +258,7 @@ export default function App() {
         <section className="grow">
           <div className="label row between">
             <span>Hội thoại</span>
-            <button onClick={newConversation} disabled={!seo.connected || !siteId || !provider}>+ Mới</button>
+            <button onClick={newConversation} disabled={!seo.connected || !siteId || !dataLanguage || !provider}>+ Mới</button>
           </div>
           <ul className="convs">
             {conversations.map((c) => (
@@ -254,7 +273,7 @@ export default function App() {
       <main className="chat">
         <header className="chat-head">
           <div>{conv ? conv.title : 'Chọn hoặc tạo hội thoại'}</div>
-          <div className="small muted">{site ? `${site.domain} · ` : ''}{providerInfo ? providerInfo.label : ''}</div>
+          <div className="small muted">{site ? `${site.domain} · ${languageLabel} · ` : ''}{providerInfo ? providerInfo.label : ''}</div>
         </header>
 
         <div className="messages">

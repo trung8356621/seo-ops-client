@@ -57,7 +57,7 @@ class SessionService {
       profileId: this.seo.profileId,
       connection: { id: c.id, name: c.name, scopes: c.scopes, readOnly: c.read_only, siteId: c.site_id },
       tools: this.seo.tools,
-      sites: this.seo.sites.map((x) => ({ siteId: x.site_id, domain: x.domain, status: x.status })),
+      sites: this.seo.sites.map((x) => ({ siteId: x.site_id, domain: x.domain, status: x.status, primaryLanguage: x.primary_language, languages: x.languages || [] })),
       protocolVersion: this.seo.protocolVersion,
     };
   }
@@ -65,6 +65,19 @@ class SessionService {
   assertSite(siteId) {
     if (!this.seo) throw tagged('offline', 'Chưa kết nối SEO-OPS.');
     if (!this.seo.sites.some((x) => x.site_id === siteId)) throw tagged('permission_denied', 'Website không thuộc phạm vi connection key.');
+  }
+
+  assertDataLanguage(siteId, dataLanguage) {
+    this.assertSite(siteId);
+    const site = this.seo.sites.find((x) => x.site_id === siteId);
+    const allowed = new Set(['all', ...(site.languages || []).map((x) => x.code)]);
+    if (!allowed.has(dataLanguage)) throw tagged('permission_denied', 'Ngôn ngữ dữ liệu không thuộc cấu hình website.');
+  }
+
+  defaultDataLanguage(siteId) {
+    const site = this.seo.sites.find((x) => x.site_id === siteId);
+    if (!site) this.assertSite(siteId);
+    return site.primary_language || site.languages?.[0]?.code || 'all';
   }
 
   // --- Providers -------------------------------------------------------------------------------------
@@ -131,41 +144,46 @@ class SessionService {
 
   // --- Conversations ---------------------------------------------------------------------------------
 
-  listConversations(siteId, provider) {
-    this.assertSite(siteId);
-    return this.conversations.list(this.seo.profileId, siteId, provider);
+  listConversations(siteId, dataLanguage, provider) {
+    if (provider === undefined) { provider = dataLanguage; dataLanguage = this.defaultDataLanguage(siteId); }
+    this.assertDataLanguage(siteId, dataLanguage);
+    return this.conversations.list(this.seo.profileId, siteId, dataLanguage, provider);
   }
 
-  createConversation(siteId, provider) {
-    this.assertSite(siteId);
-    return this.conversations.create(this.seo.profileId, siteId, provider);
+  createConversation(siteId, dataLanguage, provider) {
+    if (provider === undefined) { provider = dataLanguage; dataLanguage = this.defaultDataLanguage(siteId); }
+    this.assertDataLanguage(siteId, dataLanguage);
+    return this.conversations.create(this.seo.profileId, siteId, dataLanguage, provider);
   }
 
-  getConversation(siteId, provider, id) {
-    this.assertSite(siteId);
-    return this.conversations.get(this.seo.profileId, siteId, provider, id);
+  getConversation(siteId, dataLanguage, provider, id) {
+    if (id === undefined) { id = provider; provider = dataLanguage; dataLanguage = this.defaultDataLanguage(siteId); }
+    this.assertDataLanguage(siteId, dataLanguage);
+    return this.conversations.get(this.seo.profileId, siteId, dataLanguage, provider, id);
   }
 
-  deleteConversation(siteId, provider, id) {
-    this.assertSite(siteId);
-    this.conversations.remove(this.seo.profileId, siteId, provider, id);
+  deleteConversation(siteId, dataLanguage, provider, id) {
+    if (id === undefined) { id = provider; provider = dataLanguage; dataLanguage = this.defaultDataLanguage(siteId); }
+    this.assertDataLanguage(siteId, dataLanguage);
+    this.conversations.remove(this.seo.profileId, siteId, dataLanguage, provider, id);
   }
 
-  workspaceDir(siteId, provider) {
-    return path.join(this.workspaceRoot, this.seo.profileId, `site-${siteId}`, provider);
+  workspaceDir(siteId, dataLanguage, provider) {
+    return path.join(this.workspaceRoot, this.seo.profileId, `site-${siteId}`, `language-${dataLanguage}`, provider);
   }
 
   /** Sends one user-typed prompt. Each turn starts here; nothing runs in the background. */
-  async send({ siteId, provider, conversationId, text }) {
-    this.assertSite(siteId);
+  async send({ siteId, dataLanguage, provider, conversationId, text }) {
+    dataLanguage ||= this.defaultDataLanguage(siteId);
+    this.assertDataLanguage(siteId, dataLanguage);
     const prompt = String(text || '').trim();
     if (prompt === '' || prompt.length > 8000) throw tagged('unsupported', 'Prompt rỗng hoặc quá dài (tối đa 8000 ký tự).');
-    const conv = this.conversations.get(this.seo.profileId, siteId, provider, conversationId);
+    const conv = this.conversations.get(this.seo.profileId, siteId, dataLanguage, provider, conversationId);
     if (!conv) throw tagged('unsupported', 'Hội thoại không tồn tại trong phạm vi này.');
     if (this.activeTurns.has(conv.id)) throw tagged('busy', 'Hội thoại đang chạy.');
 
     const p = this.provider(provider);
-    const turn = { convId: conv.id, siteId, provider, startedAt: Date.now(), firstTokenAt: null, text: '', tools: [], blocked: [], usage: null, sessionId: null };
+    const turn = { convId: conv.id, siteId, dataLanguage, provider, startedAt: Date.now(), firstTokenAt: null, text: '', tools: [], blocked: [], usage: null, sessionId: null };
     this.activeTurns.set(conv.id, turn);
     conv.messages.push({ role: 'user', text: prompt, at: new Date().toISOString() });
     if (conv.messages.filter((m) => m.role === 'user').length === 1) conv.title = prompt.slice(0, 60);
@@ -189,7 +207,7 @@ class SessionService {
     }
 
     const endedAt = Date.now();
-    const fresh = this.conversations.get(this.seo.profileId, siteId, provider, conv.id) || conv;
+    const fresh = this.conversations.get(this.seo.profileId, siteId, dataLanguage, provider, conv.id) || conv;
     fresh.providerSessionId = conv.providerSessionId;
     fresh.messages.push({
       role: 'assistant',
@@ -261,11 +279,11 @@ class SessionService {
     const p = this.provider(turn.provider);
     await this.assertUsable(p);
     const conn = await this.runtime(turn.provider);
-    const cwd = this.workspaceDir(turn.siteId, turn.provider);
+    const cwd = this.workspaceDir(turn.siteId, turn.dataLanguage, turn.provider);
     fs.mkdirSync(cwd, { recursive: true });
     await syncSkills({ discoveryUrl: this.seo.client.discoveryUrl, workspaceDir: cwd, fetchImpl: this.fetch })
       .catch((err) => this.emit({ type: 'notice', conversationId: conv.id, level: 'warning', message: `Không đồng bộ được skill package: ${err.message}` }));
-    const mcpServers = [this.seo.client.mcpServerEntry(turn.siteId)];
+    const mcpServers = [this.seo.client.mcpServerEntry(turn.siteId, turn.dataLanguage)];
     turn.sessionId = await this.ensureSession(conn, conv, { cwd, mcpServers });
     if (turn.cancelRequested) return 'cancelled';
     turn.providerCalled = true;
@@ -286,7 +304,7 @@ class SessionService {
     let route = null;
     let error = null;
     try {
-      route = await this.seo.client.intentRoute(turn.siteId, prompt, routingHistory(conv.messages, prompt));
+      route = await this.seo.client.intentRoute(turn.siteId, turn.dataLanguage, prompt, routingHistory(conv.messages, prompt));
     } catch (err) {
       if (err.kind === 'auth_required' || err.kind === 'permission_denied') throw err;
       error = err.kind || 'provider_error';
