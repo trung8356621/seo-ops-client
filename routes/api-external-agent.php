@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Api\ExternalAgent\ExternalAgentContextController;
+use App\Api\ExternalAgent\ExternalAgentManagerController;
 use App\Api\ExternalAgent\ExternalAgentMcpController;
 use Illuminate\Support\Facades\Route;
 
@@ -26,6 +27,23 @@ Route::middleware(['external.agent.api', 'throttle:service-api'])
 
         Route::post('mcp', [ExternalAgentMcpController::class, 'handle'])
             ->name('api.v1.external-agent.mcp');
+
+        /*
+        | Native Manager API (read-only). Manager-or-above is re-verified on every request inside the
+        | controller; site scope (include/exclude) is resolved per request. plans/validate never writes.
+        */
+        Route::prefix('manager')->group(function (): void {
+            Route::get('session', [ExternalAgentManagerController::class, 'session'])
+                ->name('api.v1.external-agent.manager.session');
+            Route::get('metrics', [ExternalAgentManagerController::class, 'metrics'])
+                ->name('api.v1.external-agent.manager.metrics');
+            Route::get('operations', [ExternalAgentManagerController::class, 'operations'])
+                ->name('api.v1.external-agent.manager.operations');
+            Route::get('members', [ExternalAgentManagerController::class, 'members'])
+                ->name('api.v1.external-agent.manager.members');
+            Route::post('plans/validate', [ExternalAgentManagerController::class, 'validatePlan'])
+                ->name('api.v1.external-agent.manager.plans.validate');
+        });
     });
 
 /*

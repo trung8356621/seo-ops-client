@@ -980,7 +980,10 @@ final class ExternalAgentMcpController
             'scopes' => $context->scopes(),
             'read_only' => $context->isReadOnly(),
             'account_owner_id' => $context->accountOwnerId(),
-            'site_id' => $context->scopedSiteId(),
+            'site_id' => $context->connection->isExcludeMode() ? null : $context->scopedSiteId(),
+            'audience' => $context->connection->audienceType(),
+            'site_mode' => $context->connection->siteMode(),
+            'excluded_site_ids' => $context->connection->excludedSiteIdList(),
             'requested_site_id' => $context->requestedSiteId,
         ];
     }

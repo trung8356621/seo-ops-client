@@ -121,6 +121,105 @@ final class ExternalAgentConnectionManager
         });
     }
 
+    /**
+     * Creates a Native Desktop Manager connection: read-only scopes only, Manager-or-above user,
+     * and a site rule (include one site / all, or exclude a list). The raw key is returned once.
+     *
+     * @param  list<int>  $excludedSiteIds
+     * @return array{connection: ExternalAgentConnection, raw_key: string}
+     */
+    public function createDesktopManager(
+        string $name,
+        int $userId,
+        string $siteMode = ExternalAgentConnection::SITE_MODE_EXCLUDE,
+        array $excludedSiteIds = [],
+        ?int $siteId = null,
+    ): array {
+        $user = User::query()->find($userId);
+        $ownerId = $user instanceof User ? $user->accountOwnerId() : null;
+        $verdict = app(DesktopManagerAccess::class)->evaluate($user, $ownerId);
+        if (! $verdict['allowed']) {
+            throw new InvalidArgumentException('Desktop Manager connections require a Manager-or-above user ('.$verdict['reason'].').');
+        }
+
+        $scopes = [ExternalAgentScopeCatalog::SCOPE_SEO_ANALYSIS_READ];
+        [$siteMode, $siteId, $excluded] = $this->normalizeSiteRule($siteMode, $siteId, $excludedSiteIds, (int) $ownerId);
+
+        return DB::transaction(function () use ($name, $scopes, $userId, $ownerId, $siteId, $siteMode, $excluded): array {
+            $created = $this->create(name: $name, scopes: $scopes, userId: $userId, accountOwnerId: (int) $ownerId, siteId: $siteId);
+            $connection = $created['connection'];
+            $connection->forceFill([
+                'audience' => ExternalAgentConnection::AUDIENCE_DESKTOP_MANAGER,
+                'site_mode' => $siteMode,
+                'excluded_site_ids' => $excluded,
+            ])->save();
+
+            return ['connection' => $connection->fresh() ?? $connection, 'raw_key' => $created['raw_key']];
+        });
+    }
+
+    /**
+     * Changes the site rule of an existing connection. Never widens silently: switching an include-one-site
+     * key to exclude mode (which grants every other account site) requires $allowWiden = true.
+     *
+     * @param  list<int>  $excludedSiteIds
+     */
+    public function updateSiteRule(
+        ExternalAgentConnection $connection,
+        string $siteMode,
+        array $excludedSiteIds = [],
+        ?int $siteId = null,
+        bool $allowWiden = false,
+    ): ExternalAgentConnection {
+        $ownerId = (int) ($connection->account_owner_id ?? 0);
+        [$siteMode, $siteId, $excluded] = $this->normalizeSiteRule($siteMode, $siteId, $excludedSiteIds, $ownerId);
+
+        $scope = app(ExternalAgentResourceScope::class);
+        $before = $scope->effectiveSiteIds($connection);
+        $probe = clone $connection;
+        $probe->forceFill(['site_mode' => $siteMode, 'site_id' => $siteId, 'excluded_site_ids' => $excluded]);
+        $after = $scope->effectiveSiteIds($probe);
+        if (! $allowWiden && array_diff($after, $before) !== []) {
+            throw new InvalidArgumentException('This change would widen the connection scope; confirm explicitly to proceed.');
+        }
+
+        $connection->forceFill(['site_mode' => $siteMode, 'site_id' => $siteId, 'excluded_site_ids' => $excluded])->save();
+
+        return $connection->fresh() ?? $connection;
+    }
+
+    /**
+     * @param  list<int>  $excludedSiteIds
+     * @return array{0: string, 1: int|null, 2: list<int>}
+     */
+    private function normalizeSiteRule(string $siteMode, ?int $siteId, array $excludedSiteIds, int $ownerId): array
+    {
+        $siteMode = strtolower(trim($siteMode));
+        if (! in_array($siteMode, [ExternalAgentConnection::SITE_MODE_INCLUDE, ExternalAgentConnection::SITE_MODE_EXCLUDE], true)) {
+            throw new InvalidArgumentException('site_mode must be include or exclude.');
+        }
+
+        if ($siteMode === ExternalAgentConnection::SITE_MODE_INCLUDE) {
+            $this->assertSiteAllowedForOwner($siteId, $ownerId);
+
+            return [$siteMode, $siteId !== null && $siteId > 0 ? $siteId : null, []];
+        }
+
+        $excluded = [];
+        foreach ($excludedSiteIds as $id) {
+            $id = (int) $id;
+            if ($id <= 0) {
+                continue;
+            }
+            $this->assertSiteAllowedForOwner($id, $ownerId);
+            $excluded[] = $id;
+        }
+        $excluded = array_values(array_unique($excluded));
+        sort($excluded);
+
+        return [$siteMode, null, $excluded];
+    }
+
     public function revokeKey(ExternalAgentConnection $connection): ExternalAgentConnection
     {
         if ($connection->key_revoked_at === null) {

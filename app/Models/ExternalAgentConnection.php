@@ -22,10 +22,25 @@ class ExternalAgentConnection extends Model
 
     public const STATUS_INACTIVE = 'inactive';
 
+    /** Third-party agents (Claude, ChatGPT, …): include-mode site scope, unchanged behaviour. */
+    public const AUDIENCE_EXTERNAL = 'external';
+
+    /** Native Desktop Manager: Manager-or-above verified on every request. */
+    public const AUDIENCE_DESKTOP_MANAGER = 'desktop_manager';
+
+    /** Include: one site (site_id) or, when site_id is empty, every site of the account. */
+    public const SITE_MODE_INCLUDE = 'include';
+
+    /** Exclude: every site the account may access, minus excluded_site_ids. New sites join automatically. */
+    public const SITE_MODE_EXCLUDE = 'exclude';
+
     protected $fillable = [
         'user_id',
         'account_owner_id',
         'site_id',
+        'audience',
+        'site_mode',
+        'excluded_site_ids',
         'name',
         'key_prefix',
         'key_hash',
@@ -46,6 +61,7 @@ class ExternalAgentConnection extends Model
             'user_id' => 'integer',
             'account_owner_id' => 'integer',
             'site_id' => 'integer',
+            'excluded_site_ids' => 'array',
             'scopes' => 'array',
             'key_revoked_at' => 'datetime',
             'last_connected_at' => 'datetime',
@@ -115,10 +131,64 @@ class ExternalAgentConnection extends Model
         return ! $this->hasScope(ExternalAgentScopeCatalog::SCOPE_ARTICLE_RESULT_WRITE);
     }
 
+    public function audienceType(): string
+    {
+        return (string) ($this->audience ?? '') === self::AUDIENCE_DESKTOP_MANAGER
+            ? self::AUDIENCE_DESKTOP_MANAGER
+            : self::AUDIENCE_EXTERNAL;
+    }
+
+    public function isDesktopManager(): bool
+    {
+        return $this->audienceType() === self::AUDIENCE_DESKTOP_MANAGER;
+    }
+
+    public function siteMode(): string
+    {
+        return (string) ($this->site_mode ?? '') === self::SITE_MODE_EXCLUDE
+            ? self::SITE_MODE_EXCLUDE
+            : self::SITE_MODE_INCLUDE;
+    }
+
+    public function isExcludeMode(): bool
+    {
+        return $this->siteMode() === self::SITE_MODE_EXCLUDE;
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function excludedSiteIdList(): array
+    {
+        $raw = $this->excluded_site_ids;
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($raw as $id) {
+            if (is_numeric($id) && (int) $id > 0) {
+                $out[] = (int) $id;
+            }
+        }
+        $out = array_values(array_unique($out));
+        sort($out);
+
+        return $out;
+    }
+
+    /**
+     * Connection-level site check (the account-level check is separate, see ExternalAgentResourceScope).
+     * Include mode keeps the original behaviour; exclude mode allows any site not explicitly excluded.
+     */
     public function allowsSite(?int $targetSiteId): bool
     {
         if ($targetSiteId === null || $targetSiteId <= 0) {
             return true;
+        }
+
+        if ($this->isExcludeMode()) {
+            return ! in_array($targetSiteId, $this->excludedSiteIdList(), true);
         }
 
         if ($this->site_id !== null && $this->site_id > 0) {

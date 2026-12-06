@@ -58,4 +58,19 @@ final class ExternalAgentContext
     {
         return $this->connection->isReadOnly();
     }
+
+    /**
+     * Sites this request may touch: live account sites narrowed by the connection rule (include/exclude).
+     *
+     * @return list<int>
+     */
+    public function effectiveSiteIds(): array
+    {
+        return app(ExternalAgentResourceScope::class)->effectiveSiteIds($this->connection);
+    }
+
+    public function isDesktopManager(): bool
+    {
+        return $this->connection->isDesktopManager();
+    }
 }

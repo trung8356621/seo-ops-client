@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Api\ExternalAgent\Middleware;
 
+use App\Api\ExternalAgent\DesktopManagerAccess;
 use App\Api\ExternalAgent\ExternalAgentContext;
 use App\Api\ExternalAgent\ExternalAgentKeyResolver;
 use App\Core\Sites\SiteAccess;
@@ -27,6 +28,7 @@ final class AuthenticateExternalAgent
     public function __construct(
         private readonly ExternalAgentKeyResolver $resolver,
         private readonly SiteAccess $siteAccess,
+        private readonly DesktopManagerAccess $managerAccess,
     ) {}
 
     public function handle(Request $request, Closure $next): Response
@@ -47,6 +49,15 @@ final class AuthenticateExternalAgent
 
         if (! $connection->isActive()) {
             return $this->error('external_agent_disabled', 'External Agent connection is disabled.', 403);
+        }
+
+        // Desktop Manager keys: Manager-or-above is re-checked on every request (role/account/block changes
+        // apply to keys already issued). External-audience keys keep their original behaviour.
+        if ($connection->isDesktopManager()) {
+            $verdict = $this->managerAccess->evaluateConnection($connection);
+            if (! $verdict['allowed']) {
+                return $this->error(DesktopManagerAccess::ERROR_CODE, 'Desktop Manager requires Manager or above for this account.', 403);
+            }
         }
 
         $requestedSiteId = $this->extractRequestedSiteId($request);
