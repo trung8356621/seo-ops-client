@@ -110,7 +110,7 @@ final class MediaDataset extends BaseDataset
             'url' => $safeUrl,
             'source' => (string) ($row->source ?? 'upload'),
             'alt_text' => (string) ($row->alt_text ?? ''),
-            'status' => (string) ($row->status ?? 'ready'),
+            'status' => $row->status !== null && $row->status !== '' ? (string) $row->status : null,
             'wp_attachment_id' => $row->wp_attachment_id !== null ? (int) $row->wp_attachment_id : null,
             'wp_synced_at' => $row->wp_synced_at?->toIso8601String(),
             'created_at' => $row->created_at?->toIso8601String(),
@@ -283,7 +283,7 @@ final class MediaDataset extends BaseDataset
             }
             $media->source = (string) ($record['source'] ?? 'upload');
             $media->alt_text = (string) ($record['alt_text'] ?? '');
-            $media->status = (string) ($record['status'] ?? 'ready');
+            $media->status = isset($record['status']) && $record['status'] !== '' ? (string) $record['status'] : null;
             $media->wp_attachment_id = isset($record['wp_attachment_id']) ? (int) $record['wp_attachment_id'] : null;
             if (! empty($record['wp_synced_at'])) {
                 $media->wp_synced_at = $record['wp_synced_at'];

@@ -411,4 +411,28 @@ final class MediaBinaryImportTest extends TransferDatabaseTestCase
         }
         $dataset->importOrphanFiles($refMap, $importRun, $blobs);
     }
+
+    public function test_null_media_status_is_preserved_not_coerced_to_ready(): void
+    {
+        $bytes = 'null-status-image-bytes';
+        $relPath = 'uploads/seo_media/null-status.png';
+        file_put_contents($this->mediaRoot.DIRECTORY_SEPARATOR.'null-status.png', $bytes);
+
+        SeoMedia::query()->create([
+            'site_id' => $this->site->id,
+            'filename' => 'null-status.png',
+            'slug' => 'null-status',
+            'path' => $relPath,
+            'url' => '/storage/'.$relPath,
+            'source' => 'clipboard',
+            'status' => null,
+        ]);
+
+        $zipPath = $this->exportThenWipeFilesAndDb('import_null_status.zip');
+        $result = (new ClientTransferImporter)->import($zipPath);
+
+        self::assertSame(0, $result['total_failed']);
+        $imported = SeoMedia::query()->firstOrFail();
+        self::assertNull($imported->status);
+    }
 }
