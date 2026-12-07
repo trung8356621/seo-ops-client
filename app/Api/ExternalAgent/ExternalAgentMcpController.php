@@ -40,6 +40,9 @@ final class ExternalAgentMcpController
 
     private ?string $requestDataLanguage = null;
 
+    /** V0.4: retrieval ledger key (X-Native-Ledger); delivered refs are recorded for the Plan V2 coverage ledger. */
+    private ?string $requestLedgerKey = null;
+
     public function info(Request $request): JsonResponse
     {
         $context = $this->resolveContext($request);
@@ -64,6 +67,7 @@ final class ExternalAgentMcpController
     {
         $headerLanguage = trim((string) $request->header('X-SEO-OPS-Data-Language', ''));
         $this->requestDataLanguage = $headerLanguage !== '' ? strtolower($headerLanguage) : null;
+        $this->requestLedgerKey = ExternalAgentReadLedger::validKey($request->header('X-Native-Ledger'));
         $context = $this->resolveContext($request);
         if (! $context instanceof ExternalAgentContext) {
             return $this->unauthorized();
@@ -180,6 +184,11 @@ final class ExternalAgentMcpController
         if ($this->requestDataLanguage !== null && ! array_key_exists('data_language', $arguments)
             && in_array($toolName, ['seo.intent_route', 'seo.data_read', 'seo.context_prepare', 'seo.dataset_export'], true)) {
             $arguments['data_language'] = $this->requestDataLanguage;
+        }
+        // Server-set only: an agent-supplied ledger_key is replaced, so an agent cannot write another conversation's ledger.
+        unset($arguments['ledger_key']);
+        if ($this->requestLedgerKey !== null && in_array($toolName, ['seo.data_read', 'seo.context_prepare', 'seo.dataset_read'], true)) {
+            $arguments['ledger_key'] = $this->requestLedgerKey;
         }
         $provider = app(ExternalAgentSeoAnalysisProvider::class);
         try {
