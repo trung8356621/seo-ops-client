@@ -257,6 +257,12 @@ final class ExternalAgentIntentRouteMcpTest extends TestCase
                 $t->softDeletes(); $t->timestamps();
             });
         }
+        // seo.site_list resolves each site's primary data language from site meta (seo_primary_language),
+        // same columns as the site_meta migration.
+        Schema::dropIfExists('site_meta');
+        Schema::create('site_meta', function (Blueprint $t): void {
+            $t->id(); $t->unsignedBigInteger('site_id'); $t->string('meta_key'); $t->longText('meta_value')->nullable(); $t->timestamps();
+        });
         Schema::dropIfExists('external_agent_connections');
         Schema::create('external_agent_connections', function (Blueprint $t): void {
             $t->id(); $t->unsignedBigInteger('user_id')->nullable(); $t->unsignedBigInteger('account_owner_id')->nullable();

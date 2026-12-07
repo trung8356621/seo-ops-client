@@ -21,6 +21,7 @@ use Omnichannel\Addons\AgentRuntime\Retrieval\SeoAccessUrlPolicy;
 use Omnichannel\Addons\AgentRuntime\StructuredRag\DatasetPackageWriter;
 use Omnichannel\Addons\AiPrompt\Models\SeoPrompt;
 use Omnichannel\Addons\Seo\Contracts\ResolvesSettingsPromptHook;
+use Omnichannel\Addons\WordPress\Services\SitePrimaryLanguageService;
 use Tests\TestCase;
 
 /** External Agent SEO Analysis MCP tools: scope gate, site isolation, shared retrieval, datasets, no mutation. */
@@ -43,6 +44,10 @@ final class ExternalAgentSeoAnalysisMcpTest extends TestCase
         Site::query()->forceCreate(['id' => 301, 'user_id' => $this->ownerA->id, 'domain' => 'a1.test', 'status' => 'active', 'ssl' => true]);
         Site::query()->forceCreate(['id' => 302, 'user_id' => $this->ownerA->id, 'domain' => 'a2.test', 'status' => 'active', 'ssl' => true]);
         Site::query()->forceCreate(['id' => 401, 'user_id' => $ownerB->id, 'domain' => 'b1.test', 'status' => 'active', 'ssl' => true]);
+        // Explicit primary data language per website (SitePrimaryLanguageService::META_KEY): reads default to it.
+        foreach ([301, 302, 401] as $siteId) {
+            DB::table('site_meta')->insert(['site_id' => $siteId, 'meta_key' => SitePrimaryLanguageService::META_KEY, 'meta_value' => 'vi']);
+        }
 
         // Addon providers are discovered at runtime; feature tests register the owning provider explicitly.
         $this->app->register(AgentRuntimeServiceProvider::class);
@@ -97,7 +102,7 @@ final class ExternalAgentSeoAnalysisMcpTest extends TestCase
         self::assertSame('ok', $result['status']);
         self::assertSame('seo_audit.worst_articles', $result['capability']);
         self::assertSame(['/articles'], $this->transport->paths);
-        self::assertSame(['task' => 'low_score', 'limit' => '10'], $this->transport->queries[0]);
+        self::assertSame(['language' => 'vi', 'task' => 'low_score', 'limit' => '10'], $this->transport->queries[0]);
         self::assertSame(301, $this->transport->mintedSites[0]);
         self::assertSame('confirmed', $result['data']['relationships']['article_coverage'][0]['focus_binding']);
 
@@ -124,12 +129,12 @@ final class ExternalAgentSeoAnalysisMcpTest extends TestCase
             self::assertArrayHasKey('delivered_count', $page);
             self::assertArrayHasKey('retrieved_count', $page);
         }
-        self::assertSame(['task' => 'high_score', 'limit' => '25', 'offset' => '50'], $this->transport->queries[3]);
+        self::assertSame(['language' => 'vi', 'task' => 'high_score', 'limit' => '25', 'offset' => '50'], $this->transport->queries[3]);
 
         $topics = $this->payload($this->tool($key, 'seo.data_read', ['resource' => 'topics', 'page' => 2]))['pagination'];
         self::assertSame('page', $topics['style']);
         self::assertSame(2, $topics['page']);
-        self::assertSame(['per_page' => '25', 'page' => '2'], $this->transport->queries[4]);
+        self::assertSame(['language' => 'vi', 'per_page' => '25', 'page' => '2'], $this->transport->queries[4]);
 
         // Wrong continuation style for the resource, negative offset and zero page are rejected before any read.
         $this->tool($key, 'seo.data_read', ['resource' => 'topics', 'offset' => 25])->assertJsonPath('error.code', -32602);
@@ -155,7 +160,7 @@ final class ExternalAgentSeoAnalysisMcpTest extends TestCase
         $key = $this->key(['seo:analysis:read'], 301);
         $this->tool($key, 'seo.data_read', ['resource' => 'keyword_inventory', 'query' => 'balo'])
             ->assertJsonPath('result.structuredContent.site_ref', 'site:301');
-        self::assertSame(['phrase' => 'balo'], $this->transport->queries[0]);
+        self::assertSame(['language' => 'vi', 'phrase' => 'balo'], $this->transport->queries[0]);
         $this->tool($key, 'seo.data_read', ['resource' => 'articles', 'site_id' => 302])->assertJsonPath('error.code', 'external_agent_site_scope_denied');
     }
 
@@ -352,6 +357,12 @@ final class ExternalAgentSeoAnalysisMcpTest extends TestCase
                 $t->softDeletes(); $t->timestamps();
             });
         }
+        // seo.site_list resolves each site's primary data language from site meta (seo_primary_language),
+        // same columns as the site_meta migration.
+        Schema::dropIfExists('site_meta');
+        Schema::create('site_meta', function (Blueprint $t): void {
+            $t->id(); $t->unsignedBigInteger('site_id'); $t->string('meta_key'); $t->longText('meta_value')->nullable(); $t->timestamps();
+        });
         Schema::dropIfExists('external_agent_connections');
         Schema::create('external_agent_connections', function (Blueprint $t): void {
             $t->id(); $t->unsignedBigInteger('user_id')->nullable(); $t->unsignedBigInteger('account_owner_id')->nullable();
