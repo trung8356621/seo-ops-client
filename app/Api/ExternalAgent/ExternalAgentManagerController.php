@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Api\ExternalAgent;
 
+use App\Api\ExternalAgent\Contracts\ExternalAgentManagerActor;
 use App\Api\ExternalAgent\Contracts\ExternalAgentManagerDataProvider;
+use App\Api\ExternalAgent\Contracts\ExternalAgentManagerWorkflowProvider;
 use App\Api\ExternalAgent\Middleware\AuthenticateExternalAgent;
 use App\Core\Permissions\SeoRoleAssignment;
 use App\Models\User;
@@ -12,6 +14,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -302,6 +305,56 @@ final class ExternalAgentManagerController
             'checked' => $checked,
             'mutations' => 0,
         ]);
+    }
+
+    /**
+     * Manager business workflows (D-60): Desktop Manager connection only, Manager-or-above re-verified on this
+     * request, effective website scope passed to the provider, auth user = the verified Manager so existing
+     * tenant guards (SeoAccessControl) apply unchanged. Product rules live in the bound provider.
+     */
+    public function workflow(Request $request, string $workflow, string $action): JsonResponse
+    {
+        [$context, $verdict, $deny] = $this->guard($request);
+        if ($deny !== null) {
+            return $deny;
+        }
+        if (! $context->isDesktopManager()) {
+            return $this->error('desktop_manager_required', 'Manager workflows require a Desktop Manager connection.', 403);
+        }
+        if (preg_match('/^[a-z][a-z0-9-]{0,40}$/', $workflow) !== 1 || preg_match('/^[a-z][a-z0-9-]{0,40}$/', $action) !== 1) {
+            return $this->error('unknown_action', 'Unknown workflow action.', 404);
+        }
+        if (! app()->bound(ExternalAgentManagerWorkflowProvider::class)) {
+            return $this->error('workflow_unavailable', 'Product workflow provider is not installed.', 404);
+        }
+        $provider = app(ExternalAgentManagerWorkflowProvider::class);
+        if (! in_array($workflow, $provider->workflows(), true)) {
+            return $this->error('workflow_unavailable', 'Workflow is not available.', 404);
+        }
+        /** @var User $user */
+        $user = $verdict['user'];
+        $method = strtoupper($request->getMethod());
+        $input = $method === 'GET' ? $request->query() : $request->json()->all();
+        $actor = new ExternalAgentManagerActor(
+            (int) $user->id,
+            $context->connectionId(),
+            array_values(array_map('intval', $this->scope->effectiveSiteIds($context->connection))),
+            $verdict['seo_role'] ?? null,
+        );
+
+        $previous = Auth::user();
+        Auth::setUser($user);
+        try {
+            $result = $provider->handle($workflow, $action, $method, is_array($input) ? $input : [], $actor);
+        } finally {
+            if ($previous !== null) {
+                Auth::setUser($previous);
+            } else {
+                Auth::forgetUser();
+            }
+        }
+
+        return response()->json($result['body'] ?: (object) [], (int) ($result['status'] ?? 200))->header('Cache-Control', 'no-store');
     }
 
     /**

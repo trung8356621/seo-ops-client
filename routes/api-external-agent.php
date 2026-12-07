@@ -43,6 +43,10 @@ Route::middleware(['external.agent.api', 'throttle:service-api'])
                 ->name('api.v1.external-agent.manager.members');
             Route::post('plans/validate', [ExternalAgentManagerController::class, 'validatePlan'])
                 ->name('api.v1.external-agent.manager.plans.validate');
+            // Manager business workflows (D-60): Desktop Manager connection, provider-bound, 404 when not installed.
+            Route::match(['GET', 'POST'], 'workflows/{workflow}/{action}', [ExternalAgentManagerController::class, 'workflow'])
+                ->where(['workflow' => '[a-z][a-z0-9-]*', 'action' => '[a-z][a-z0-9-]*'])
+                ->name('api.v1.external-agent.manager.workflows');
         });
     });
 
