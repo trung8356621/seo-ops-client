@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Services\PromptTask\PromptTaskCoreMigrationService;
+use App\Support\Database\PromptResultLinkForeignKey;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -177,25 +178,11 @@ return new class extends Migration
             });
         }
 
-        // 7. Decouple cross-database foreign key on omi_seo_ai (if seo_prompt_result_links exists)
-        try {
-            if (Schema::connection('omi_seo_ai')->hasTable('seo_prompt_result_links')) {
-                $fkMatches = DB::connection('omi_seo_ai')->select("
-                    SELECT CONSTRAINT_NAME
-                    FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
-                    WHERE TABLE_SCHEMA = DATABASE()
-                      AND TABLE_NAME = 'seo_prompt_result_links'
-                      AND CONSTRAINT_NAME = 'seo_prompt_result_links_prompt_result_id_foreign'
-                ");
-                if (! empty($fkMatches)) {
-                    Schema::connection('omi_seo_ai')->table('seo_prompt_result_links', function (Blueprint $table): void {
-                        $table->dropForeign('seo_prompt_result_links_prompt_result_id_foreign');
-                    });
-                }
-            }
-        } catch (\Throwable) {
-            // Safe to ignore in environments without omi_seo_ai or foreign keys
-        }
+        // 7. Decouple cross-database foreign key on omi_seo_ai (if seo_prompt_result_links exists).
+        // Driver-agnostic (MySQL + PostgreSQL); skips only when omi_seo_ai is not configured or the
+        // table is absent. Any real failure propagates. Installs that already ran the old MySQL-only
+        // step are corrected by ai-prompt 2026_12_08_100000_drop_cross_database_prompt_result_link_fk.
+        PromptResultLinkForeignKey::drop();
 
         // 8. Safely copy existing data from omi_seo_ai if present
         try {

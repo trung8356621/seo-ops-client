@@ -13,6 +13,7 @@ use Omnichannel\Addons\ContentProjects\Models\SeoProjectTask;
 use Omnichannel\Addons\SearchFoundation\Models\SeoLinkMap;
 use Omnichannel\Addons\SearchFoundation\Services\KeywordMetaRepository;
 use Omnichannel\Addons\WordPress\Models\WordpressArticleLink;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Single implementation of deferred reference resolution, shared by the queued
@@ -222,12 +223,24 @@ final class DeferredReferenceApplier
             return false;
         }
         $articleId = (int) ($task->article_id ?? 0);
-        $linked = $articleId > 0
-            && class_exists(WordpressArticleLink::class)
-            && WordpressArticleLink::query()->withoutGlobalScopes()->where('article_id', $articleId)->exists();
-        if ($linked) {
+        $link = $articleId > 0 && class_exists(WordpressArticleLink::class)
+            ? WordpressArticleLink::query()->withoutGlobalScopes()->where('article_id', $articleId)->first()
+            : null;
+        if ($link !== null) {
+            $update = ['publish_queue_status' => 'published'];
+            // Published items without publish_published_at classify as "Cần xử lý" in the Publishing Queue.
+            // The only success evidence a legacy package carries is the WordPress link's last sync:
+            // use it, never "now" (that would rewrite history). No sync recorded, or a sync older than
+            // the task itself (the link predates it, so it proves nothing about this task) → leave it null.
+            $syncedAt = $link->getRawOriginal('last_synced_at');
+            $taskCreatedAt = $task->getRawOriginal('created_at');
+            if ($syncedAt !== null && $syncedAt !== ''
+                && ($taskCreatedAt === null || (string) $syncedAt >= (string) $taskCreatedAt)
+                && Schema::connection($task->getConnectionName())->hasColumn($task->getTable(), 'publish_published_at')) {
+                $update['publish_published_at'] = $syncedAt;
+            }
             SeoProjectTask::query()->withoutGlobalScopes()->whereKey($taskId)->where('publish_queue_status', 'skipped')->toBase()
-                ->update(['publish_queue_status' => 'published']);
+                ->update($update);
 
             return true;
         }

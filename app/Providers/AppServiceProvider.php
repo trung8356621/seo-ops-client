@@ -6,6 +6,7 @@ use App\Api\Access\TemporaryServiceAccessContext;
 use App\Api\Middleware\AuthenticateServiceApi;
 use App\Api\Middleware\ResolveTemporaryServiceAccess;
 use App\Api\Services\ServiceApiContext;
+use App\Core\Mail\SmtpMailerConfigurer;
 use App\Http\Responses\Auth\CanonicalLogoutResponse;
 use App\Support\ImageDriverResolver;
 use BezhanSalleh\FilamentLanguageSwitch\LanguageSwitch;
@@ -13,6 +14,10 @@ use Filament\Http\Responses\Auth\Contracts\LogoutResponse as FilamentLogoutRespo
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Notifications\Events\NotificationSending;
+use Illuminate\Notifications\Events\NotificationSent;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -127,6 +132,34 @@ class AppServiceProvider extends ServiceProvider
 
         $this->registerServiceApiRateLimiter();
         $this->registerTemporaryAccessRateLimiter();
+        $this->registerPasswordResetSmtpMailer();
+    }
+
+    private function registerPasswordResetSmtpMailer(): void
+    {
+        $previousDefaultMailer = null;
+
+        Event::listen(NotificationSending::class, function (NotificationSending $event) use (&$previousDefaultMailer): void {
+            if ($event->channel !== 'mail' || ! ($event->notification instanceof ResetPassword)) {
+                return;
+            }
+
+            if (app(SmtpMailerConfigurer::class)->apply()) {
+                $previousDefaultMailer = Config::get('mail.default');
+                Config::set('mail.default', SmtpMailerConfigurer::MAILER);
+            }
+        });
+
+        Event::listen(NotificationSent::class, function (NotificationSent $event) use (&$previousDefaultMailer): void {
+            if ($event->channel !== 'mail' || ! ($event->notification instanceof ResetPassword)) {
+                return;
+            }
+
+            if ($previousDefaultMailer !== null) {
+                Config::set('mail.default', $previousDefaultMailer);
+                $previousDefaultMailer = null;
+            }
+        });
     }
 
     private function registerServiceApiRateLimiter(): void

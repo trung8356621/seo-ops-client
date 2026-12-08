@@ -76,6 +76,7 @@ final class ImportExportHardeningTest extends TransferDatabaseTestCase
             $t->string('publish_attempt_token')->nullable();
             $t->string('publish_operation_key')->nullable();
             $t->dateTime('next_publish_retry_at')->nullable();
+            $t->dateTime('publish_published_at')->nullable();
             $t->unsignedInteger('publish_attempt_count')->default(0);
             $t->string('rewrite_mode', 32)->nullable();
             $t->text('rewrite_notes')->nullable();
@@ -228,9 +229,28 @@ final class ImportExportHardeningTest extends TransferDatabaseTestCase
         $article = $this->article(Site::query()->firstOrFail(), User::query()->firstOrFail(), 'Đã đăng', 'da-dang', '<p>x</p>');
         $legacy->article_id = $article->id;
         $legacy->saveQuietly();
-        WordpressArticleLink::query()->create(['article_id' => $article->id, 'wp_post_id' => 99]);
+        SeoProjectTask::query()->whereKey($legacy->id)->toBase()->update(['created_at' => '2026-11-01 00:00:00']);
+        WordpressArticleLink::query()->create(['article_id' => $article->id, 'wp_post_id' => 99, 'last_synced_at' => '2026-11-20 04:33:23']);
         (new DeferredReferenceApplier)->resolve($deferred[0], $refMap, $run);
         self::assertSame('published', $legacy->fresh()->publish_queue_status);
+        // Regression (prod 2026-12-08): published without publish_published_at lands in "Cần xử lý".
+        // The timestamp must be the WordPress link's last successful sync, never the import time.
+        self::assertSame('2026-11-20 04:33:23', $legacy->fresh()->getRawOriginal('publish_published_at'));
+
+        // Linked but never synced: promoted, timestamp stays null (no fabricated history).
+        $neverSynced = SeoProjectTask::query()->whereKey($legacy->id)->toBase();
+        $neverSynced->update(['publish_queue_status' => 'skipped', 'publish_published_at' => null]);
+        WordpressArticleLink::query()->where('article_id', $article->id)->update(['last_synced_at' => null]);
+        (new DeferredReferenceApplier)->resolve($deferred[0], $refMap, $run);
+        self::assertSame('published', $legacy->fresh()->publish_queue_status);
+        self::assertNull($legacy->fresh()->getRawOriginal('publish_published_at'));
+
+        // Link synced before the task existed: proves nothing about this task → no timestamp.
+        $neverSynced->update(['publish_queue_status' => 'skipped', 'publish_published_at' => null, 'created_at' => '2026-11-10 00:00:00']);
+        WordpressArticleLink::query()->where('article_id', $article->id)->update(['last_synced_at' => '2026-08-31 03:41:58']);
+        (new DeferredReferenceApplier)->resolve($deferred[0], $refMap, $run);
+        self::assertSame('published', $legacy->fresh()->publish_queue_status);
+        self::assertNull($legacy->fresh()->getRawOriginal('publish_published_at'));
 
         // O(projects) counter sync, once per project.
         $counters = array_values(array_filter($refMap->getDeferredReferences(), static fn (array $d): bool => $d['entity_type'] === 'seo_projects_counter'));

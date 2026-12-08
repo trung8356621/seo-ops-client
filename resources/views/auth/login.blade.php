@@ -20,6 +20,9 @@
             padding: 0.625rem 0.75rem; font-size: 0.875rem;
         }
         .field { margin-bottom: 1rem; }
+        .forgot-row { display: flex; justify-content: flex-end; margin-top: 0.375rem; }
+        .forgot-link { font-size: 0.8125rem; color: #059669; text-decoration: none; font-weight: 500; }
+        .forgot-link:hover { text-decoration: underline; }
         .remember { display: flex; align-items: center; gap: 0.5rem; margin: 1rem 0 1.25rem; font-size: 0.875rem; }
         button[type=submit] {
             width: 100%; border: 0; border-radius: 0.5rem; padding: 0.75rem 1rem; font-weight: 600;
@@ -61,6 +64,11 @@
                 @error('password')
                     <p class="error">{{ $message }}</p>
                 @enderror
+                @if (Route::has('filament.admin.auth.password-reset.request'))
+                    <div class="forgot-row">
+                        <a class="forgot-link" href="{{ route('filament.admin.auth.password-reset.request') }}">Quên mật khẩu?</a>
+                    </div>
+                @endif
             </div>
 
             <label class="remember">
