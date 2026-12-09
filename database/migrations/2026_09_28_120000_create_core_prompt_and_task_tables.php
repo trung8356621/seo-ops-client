@@ -184,12 +184,22 @@ return new class extends Migration
         // step are corrected by ai-prompt 2026_12_08_100000_drop_cross_database_prompt_result_link_fk.
         PromptResultLinkForeignKey::drop();
 
-        // 8. Safely copy existing data from omi_seo_ai if present
-        try {
-            $migrationService = new PromptTaskCoreMigrationService();
-            $migrationService->copy(execute: true);
-        } catch (\Throwable) {
-            // Log or let command verify handle discrepancies
+        // 8. Copy seo_tasks first (publish workflow binding depends on core SeoTask).
+        // Broader Prompt tables may already diverge — repair with prompt-task:migrate-to-core --only=…
+        $migrationService = new PromptTaskCoreMigrationService();
+        $tasksReport = $migrationService->copy(execute: true, onlyTables: ['seo_tasks']);
+        $tasksTable = $tasksReport['tables']['seo_tasks'] ?? [];
+        $sourceCount = (int) ($tasksTable['source_count'] ?? 0);
+        $targetCount = (int) ($tasksTable['target_count'] ?? $tasksTable['target_count_before'] ?? 0);
+        if ($sourceCount > 0 && $targetCount <= 0) {
+            $errors = $tasksReport['errors'] ?? [];
+            throw new \RuntimeException(
+                'seo_tasks core copy failed while SEO DB has rows: '.(
+                    $errors !== []
+                        ? implode('; ', array_map('strval', $errors))
+                        : 'target remained empty'
+                ),
+            );
         }
     }
 

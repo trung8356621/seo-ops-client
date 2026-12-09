@@ -34,17 +34,19 @@ final class PromptTaskCoreMigrationService
     }
 
     /**
+     * @param  list<string>|null  $onlyTables  Subset of TABLES; null = all.
      * @return array<string, mixed>
      */
-    public function dryRun(): array
+    public function dryRun(?array $onlyTables = null): array
     {
-        return $this->copy(execute: false);
+        return $this->copy(execute: false, onlyTables: $onlyTables);
     }
 
     /**
+     * @param  list<string>|null  $onlyTables  Subset of TABLES; null = all.
      * @return array<string, mixed>
      */
-    public function copy(bool $execute = true): array
+    public function copy(bool $execute = true, ?array $onlyTables = null): array
     {
         $report = $this->newReport($execute ? 'copy' : 'dry-run');
         $source = self::sourceConnection();
@@ -58,7 +60,15 @@ final class PromptTaskCoreMigrationService
             return $report;
         }
 
-        foreach (self::TABLES as $table) {
+        $tables = $this->resolveTables($onlyTables);
+        if ($tables === []) {
+            $report['errors'][] = 'No valid tables selected for Prompt/Task core migration.';
+            $report['cutover_ready'] = false;
+
+            return $report;
+        }
+
+        foreach ($tables as $table) {
             $tableReport = [
                 'source_count' => 0,
                 'target_count_before' => 0,
@@ -168,16 +178,17 @@ final class PromptTaskCoreMigrationService
     }
 
     /**
+     * @param  list<string>|null  $onlyTables
      * @return array<string, mixed>
      */
-    public function verify(): array
+    public function verify(?array $onlyTables = null): array
     {
         $report = $this->newReport('verify');
         $source = self::sourceConnection();
         $target = self::targetConnection();
         $allMatch = true;
 
-        foreach (self::TABLES as $table) {
+        foreach ($this->resolveTables($onlyTables) as $table) {
             $entry = [
                 'source_count' => 0,
                 'target_count' => 0,
@@ -313,6 +324,29 @@ final class PromptTaskCoreMigrationService
             return (string) json_encode($decoded);
         }
         return trim($val);
+    }
+
+    /**
+     * @param  list<string>|null  $onlyTables
+     * @return list<string>
+     */
+    public function resolveTables(?array $onlyTables): array
+    {
+        if ($onlyTables === null) {
+            return self::TABLES;
+        }
+
+        $allowed = array_fill_keys(self::TABLES, true);
+        $resolved = [];
+        foreach ($onlyTables as $table) {
+            $name = trim((string) $table);
+            if ($name === '' || ! isset($allowed[$name])) {
+                continue;
+            }
+            $resolved[] = $name;
+        }
+
+        return array_values(array_unique($resolved));
     }
 
     /**
