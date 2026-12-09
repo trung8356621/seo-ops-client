@@ -53,7 +53,13 @@ final class IndustryContextProfileResource extends Resource
 
     public static function canAccess(): bool
     {
-        return in_array((string) (auth()->user()?->role ?? ''), [User::ROLE_OWNER, User::ROLE_ADMIN], true);
+        // V0.6 Step 0: Industry Context management moved to Native Manager. Keep model/services/API.
+        return false;
+    }
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
     }
 
     public static function canEdit(Model $record): bool

@@ -51,13 +51,14 @@ Route::middleware(['web', 'auth'])->group(function (): void {
     Route::post('/performance/presence', \App\Http\Controllers\PerformancePresenceController::class)
         ->name('performance.presence');
 
-    Route::get('/admin/industry-context-prompts/create', [IndustryContextPromptDownloadController::class, 'create'])
+    // Industry Context Web management UI retired (V0.6 Step 0 → Native Manager). Services/API remain.
+    Route::get('/admin/industry-context-prompts/create', static fn () => abort(410, 'Industry Context Web UI retired. Use Native Manager.'))
         ->name('admin.industry-context.prompt.create');
-    Route::get('/admin/industry-context-profiles/{key}/prompt/{type}', [IndustryContextPromptDownloadController::class, 'existing'])
+    Route::get('/admin/industry-context-profiles/{key}/prompt/{type}', static fn () => abort(410, 'Industry Context Web UI retired. Use Native Manager.'))
         ->where('key', '[a-z0-9]+(?:-[a-z0-9]+)*')
         ->where('type', 'core|discovery|breakout|match')
         ->name('admin.industry-context.prompt.download');
-    Route::get('/admin/industry-context-profiles/{profile}/json', [IndustryContextPromptDownloadController::class, 'json'])
+    Route::get('/admin/industry-context-profiles/{profile}/json', static fn () => abort(410, 'Industry Context Web UI retired. Use Native Manager.'))
         ->whereNumber('profile')
         ->name('admin.industry-context.json.download');
 
