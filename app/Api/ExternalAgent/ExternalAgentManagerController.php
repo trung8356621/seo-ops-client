@@ -340,6 +340,9 @@ final class ExternalAgentManagerController
             $context->connectionId(),
             array_values(array_map('intval', $this->scope->effectiveSiteIds($context->connection))),
             $verdict['seo_role'] ?? null,
+            (int) ($context->connection->account_owner_id ?? 0) > 0
+                ? (int) $context->connection->account_owner_id
+                : null,
         );
 
         $previous = Auth::user();

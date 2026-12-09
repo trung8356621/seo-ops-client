@@ -18,5 +18,6 @@ final class ExternalAgentManagerActor
         public readonly int $connectionId,
         public readonly array $siteIds,
         public readonly ?string $seoRole = null,
+        public readonly ?int $accountOwnerId = null,
     ) {}
 }
