@@ -37,6 +37,13 @@ cd /www/wwwroot/seo.teamviahe.com
 ```
 
 `seo:queue-runtime-check` must exit **0 (PASS)** before relying on Content Project generation.
+It verifies `retry_after > job timeout` **and** host evidence of a dedicated `--queue=seo-content-run` consumer (native Ubuntu: `/etc/cron.d/seo-ops`).
+
+Native Ubuntu install/repair:
+
+```bash
+sudo bash /www/wwwroot/seo-ops-client/scripts/ops/ensure-seo-content-run-cron.sh
+```
 
 ### Checklist
 

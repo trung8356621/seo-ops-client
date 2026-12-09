@@ -67,7 +67,7 @@ Details: [../modules/WORDPRESS_BRIDGE.md](../modules/WORDPRESS_BRIDGE.md).
 
 | Schedule / queue | Runtime worker / role |
 |------------------|------------------------|
-| Queue `seo-content-run` | **Dedicated Content Project Queue Worker** — `RunContentProjectArticleJob` (`$timeout`/`$uniqueFor` 900, `$tries` 1; no `$backoff`). Confirmed active prod queue. Shared worker must **not** list this queue. |
+| Queue `seo-content-run` | **Dedicated Content Project Queue Worker** — `RunContentProjectArticleJob` (`$timeout`/`$uniqueFor` 900, `$tries` 1; no `$backoff`). Shared worker must **not** list this queue. On native Ubuntu (`seo-ops.duckdns.org`) this is `/etc/cron.d/seo-ops` flock `/tmp/seo-ops-content-run.lock` (ensure via `scripts/ops/ensure-seo-content-run-cron.sh`). |
 | `seo-content-ai:publish-scheduled-articles` | Named schedule → `PublishScheduledArticlesCommand` (CP + legacy branches) |
 | `seo-content-ai:content-project-recover-stale-generation` | Every 10 min → `seo:content-project:recover-stale-generation --apply` |
 

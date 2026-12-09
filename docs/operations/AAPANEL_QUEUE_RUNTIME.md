@@ -143,8 +143,25 @@ cd /www/wwwroot/seo.teamviahe.com && \
 
 ### 2.3 Dedicated Content Project Queue Worker (production applied)
 
-Task name: **Content Project Queue Worker**  
-Task type: Shell Script · Every 1 minute · user root  
+**Native Ubuntu (`seo-ops.duckdns.org` / `/www/wwwroot/seo-ops-client`)** — `/etc/cron.d/seo-ops` (user `www-data`).
+Install/repair via `scripts/ops/ensure-seo-content-run-cron.sh` (idempotent). Canonical lock matches aaPanel catalog:
+
+```bash
+cd /www/wwwroot/seo-ops-client && \
+/usr/bin/flock -n /tmp/seo-ops-content-run.lock \
+/usr/bin/php artisan queue:work \
+--queue=seo-content-run \
+--stop-when-empty \
+--max-jobs=1 \
+--max-time=920 \
+--timeout=900 \
+--memory=512 \
+--tries=1 \
+--sleep=1 \
+>> storage/logs/content-run-queue-cron.log 2>&1
+```
+
+**Legacy aaPanel host (`seo.teamviahe.com`)** — Shell Script · Every 1 minute · user root  
 Lock: `/tmp/seo-teamviahe-content-run.lock` (separate from shared)  
 Log: `storage/logs/content-run-queue-cron.log`
 
