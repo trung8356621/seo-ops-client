@@ -1,23 +1,54 @@
 # omnichannel-client
 
-Thin Laravel 12 application shell with embedded `App\Core` platform runtime. Business addons come from the path package
-`../omnichannel-addons` (junction `addons/` → `../omnichannel-addons`, gitignored).
+Laravel 12 application shell of **SEO-OPS** with the embedded `App\Core` platform runtime. It hosts the web app,
+authentication, the External Agent MCP + Native Manager API, and loads the business addons from `omnichannel-addons`.
 
-Related repos: `omnichannel-addons` (business addons), `desktop-agent` (Native Manager Desktop), `seo-ops-semantic`
-(Python semantic engine), `wp-seo-ai` (WordPress bridge).
+## Role in SEO-OPS
+
+| Repo | Role |
+| --- | --- |
+| `omnichannel-client` | Laravel 12 application shell + `App\Core` runtime, External Agent MCP / Manager API |
+| `omnichannel-addons` | Business addons (SEO, Content, Content Projects, Keyword Foundation, …) |
+| `desktop-agent` | Native Manager Desktop (Electron) — native AI providers, Keyword Foundation Survey |
+| `seo-ops-semantic` | Python semantic engine — embeddings, keyword grouping |
+
+PostgreSQL is the only source of truth; the Desktop keeps research data locally until it is synced.
+
+## Requirements
+
+PHP 8.2+ (production 8.3), Composer, Node 20+, PostgreSQL 16 + pgvector, Redis.
+
+## Local setup
+
+```bash
+composer install
+# junction/symlink addons -> ../omnichannel-addons (gitignored)
+npm install && npm run build      # rebuild when Vite entries change
+```
+
+Local app: `http://seo-ops.test/` (managed outside the agent; do not start `php artisan serve` or another server).
+
+## Tests
+
+```bash
+php vendor/bin/phpunit --filter <TestName>    # client + addon tests (phpunit.xml lists addon test folders)
+php scripts/check-docs-links.php              # Markdown link check
+```
+
+See [docs/operations/TESTING.md](docs/operations/TESTING.md).
 
 ## Production
 
-Native VPS (systemd, nginx, php8.3-fpm, PostgreSQL 16 + pgvector, redis) — no Docker, no MySQL, no aaPanel.
-App `/www/wwwroot/seo-ops-client`, addons `/www/wwwroot/seo-ops-addons`; deployed by file copy with backup.
-Deploy / rollback: [`docs/operations/DEPLOYMENT.md`](docs/operations/DEPLOYMENT.md).
+Native VPS (systemd, nginx, php8.3-fpm, PostgreSQL 16, Redis) — no Docker, MySQL or aaPanel.
+App `/www/wwwroot/seo-ops-client`, addons `/www/wwwroot/seo-ops-addons`; file-copy deploy with backup and rollback:
+[docs/operations/DEPLOYMENT.md](docs/operations/DEPLOYMENT.md). No separate test environment (D-74).
 
-## Local
+## Structure
 
-`composer install`, create the `addons` junction, `npm run build` when Vite entries change. The local app is
-`http://seo-ops.test/` (managed outside the agent: do not start `php artisan serve` or another dev server).
-Tests: `php vendor/bin/phpunit --filter <Test>` (see [`docs/operations/TESTING.md`](docs/operations/TESTING.md)).
+`app/Core` platform runtime · `app/Api/ExternalAgent` MCP + Manager API · `routes/` · `resources/external-agent` guide
+package · `resources/help-seed` Help · `database/migrations` core schema · `scripts/` ops and dev tools.
 
-## Docs
+## Documentation
 
-Index: [`docs/README.md`](docs/README.md). AI execution: [`docs/architecture/AI_EXECUTION_ROUTING.md`](docs/architecture/AI_EXECUTION_ROUTING.md).
+[docs/README.md](docs/README.md) (index) · [AGENTS.md](AGENTS.md) (rules for AI agents) ·
+[docs/architecture/AI_EXECUTION_ROUTING.md](docs/architecture/AI_EXECUTION_ROUTING.md).
