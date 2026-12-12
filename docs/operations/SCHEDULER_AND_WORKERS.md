@@ -7,7 +7,7 @@
 
 Runtime expectation: host cron runs `php artisan schedule:run` every minute; queue workers process named queues below.
 
-**aaPanel production runbook (shared + dedicated workers, flock, `retry_after` gate):** [AAPANEL_QUEUE_RUNTIME.md](AAPANEL_QUEUE_RUNTIME.md).
+**Production** (native VPS): workers and scheduler run from `/etc/cron.d/seo-ops` (flock). Deploy + checks: [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Site Sync
 
@@ -89,10 +89,10 @@ Details: [../modules/WORDPRESS_BRIDGE.md](../modules/WORDPRESS_BRIDGE.md).
 
 Preflight: `php artisan seo:queue-runtime-check` → must PASS before generation smoke.
 
-**Invariant:** Long-running Content Project generation must **not** share the shared aaPanel worker flock.
+**Invariant:** Long-running Content Project generation must **not** share the shared worker flock.
 
 Contract: [../contracts/QUEUE_SCHEDULER_AND_IDEMPOTENCY.md](../contracts/QUEUE_SCHEDULER_AND_IDEMPOTENCY.md).  
-aaPanel tasks + Final smoke test: [AAPANEL_QUEUE_RUNTIME.md](AAPANEL_QUEUE_RUNTIME.md) (§5 Operator smoke checklist).
+Post-deploy smoke: [DEPLOYMENT.md](DEPLOYMENT.md) §2.
 
 ### Queue → worker ownership
 
@@ -153,7 +153,6 @@ After env/mode changes for prompt hooks: `optimize:clear`, `seo:prompt-hooks:cle
 
 ## Related documents
 
-- [AAPANEL_QUEUE_RUNTIME.md](AAPANEL_QUEUE_RUNTIME.md)
 - [../modules/SITE_SYNC.md](../modules/SITE_SYNC.md)
 - [../modules/WORDPRESS_BRIDGE.md](../modules/WORDPRESS_BRIDGE.md)
 - [../modules/AUTOMATION.md](../modules/AUTOMATION.md)
@@ -162,5 +161,5 @@ After env/mode changes for prompt hooks: `optimize:clear`, `seo:prompt-hooks:cle
 - [DEPLOYMENT.md](DEPLOYMENT.md)
 - [TESTING.md](TESTING.md)
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
-- [../audits/BACKEND_RUNTIME_PERFORMANCE_AUDIT.md](../audits/BACKEND_RUNTIME_PERFORMANCE_AUDIT.md)
+- ../audits/BACKEND_RUNTIME_PERFORMANCE_AUDIT.md _(archived)_
 

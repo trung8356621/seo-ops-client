@@ -4,7 +4,7 @@
 > Owner: `search-intelligence` (+ `seo` gateways)  
 > Last verified: 2026-09-26  
 > Related: [`CONTEXT_GATEWAYS.md`](CONTEXT_GATEWAYS.md), [`AGENT_AND_MCP_CONTRACTS.md`](AGENT_AND_MCP_CONTRACTS.md), [`SEO_AUDIT_AND_KEYWORDS.md`](../modules/SEO_AUDIT_AND_KEYWORDS.md), sibling addons [`TOPIC_CORE.md`](../../../omnichannel-addons/docs/modules/TOPIC_CORE.md)  
-> Debt tracker: [`bugs/keyword-mcp-type-2-deferred.md`](../../bugs/keyword-mcp-type-2-deferred.md)
+> Debt tracker: `bugs/keyword-mcp-type-2-deferred.md` _(archived)_
 
 Keyword MCP is **two separate contracts**. Do not conflate them. Do not treat either as a generic public API.
 
@@ -140,7 +140,7 @@ GraphPresenter (UI) attaches edges to the focus article node:
 
 **Intentionally deferred** (not v1 blockers)
 
-See [`bugs/keyword-mcp-type-2-deferred.md`](../../bugs/keyword-mcp-type-2-deferred.md): MySQL proof execution, GSC expansion, Tags, planning ID redesign, full `source_updated_at`, AI integration, additional charts.
+See `bugs/keyword-mcp-type-2-deferred.md` _(archived)_: MySQL proof execution, GSC expansion, Tags, planning ID redesign, full `source_updated_at`, AI integration, additional charts.
 
 Do **not** reopen Type 2 v1 solely because deferred items exist.
 

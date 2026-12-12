@@ -12,9 +12,9 @@ SEO media library, upload/optimize/watermark pipeline, image editors, and WordPr
 - Storage + rows on `omi_seo_ai` (`seo_media`, meta, watermark/optimization settings, processing history, WP backup/pending tables).
 - Site ACL via core `sites` (cross-DB).
 - Editor gallery / featured / product album consume these APIs — rename/slug contracts owned with Article Editor.
-- **Article Editor Phase 2A:** Featured/Gallery canonical SoT = Laravel `media_snapshot` ([`ARTICLE_EDITOR_MEDIA_SNAPSHOT.md`](../architecture/ARTICLE_EDITOR_MEDIA_SNAPSHOT.md)). Mutations persist immediately; no localStorage shadow SoT.
+- **Article Editor Phase 2A:** Featured/Gallery canonical SoT = Laravel `media_snapshot` (`ARTICLE_EDITOR_MEDIA_SNAPSHOT.md` _(archived)_). Mutations persist immediately; no localStorage shadow SoT.
 - **Article Editor Phase 2B:** Image ratio / widget health consume `media_snapshot.content_images` + analysis policy (`words_per_image`); ratio is **info**, not Images hard error. See [`ARTICLE_EDITOR_ANALYSIS_OWNERSHIP.md`](../architecture/ARTICLE_EDITOR_ANALYSIS_OWNERSHIP.md).
-- **Article Editor Phase 6C.3:** React owns Featured/Gallery sidebar UI + one Shared Media Picker (`mode`: `content_image` | `featured` | `gallery`). Alpine modal/drafts removed. WP Fix Slug All still skips WP attachments; picker selection never renames. Dead Alpine picker partial / featured CustomEvents cleaned — see [`ARTICLE_EDITOR_LEGACY_CLEANUP.md`](../architecture/ARTICLE_EDITOR_LEGACY_CLEANUP.md).
+- **Article Editor Phase 6C.3:** React owns Featured/Gallery sidebar UI + one Shared Media Picker (`mode`: `content_image` | `featured` | `gallery`). Alpine modal/drafts removed. WP Fix Slug All still skips WP attachments; picker selection never renames. Dead Alpine picker partial / featured CustomEvents cleaned — see `ARTICLE_EDITOR_LEGACY_CLEANUP.md` _(archived)_.
 - **Images unified inventory:** editor Images panel/health consume `unifiedArticleImagesInventory.js` (content+Featured+Gallery). Local Laravel Featured must not be flagged WP-protected via stale `wp_featured_attachment_id` (SeoMedia PK) — `mediaSourceClassification.js` + snapshot `enrichMediaItem` clear false WP ids when URL is `/storage/…`.
 
 ## 2. Canonical routes
@@ -77,7 +77,7 @@ Middleware: Authenticate + role checks + `SetDynamicSeoDatabase` / connection co
 | WP sync media | `WordPressLocalMediaSyncService` |
 | WP media browse capability | `WordPressMediaCapabilityResolver` (site-level; used by article media picker) |
 | Article media picker | `ArticleMediaPickerController` + `ArticleEditorLazyPayloadController::mediaPickerConfig` |
-| AI generate job | `Jobs/GenerateMediaJob` — dispatch immediately (not only `afterResponse`); hang/placeholder: [`ARTICLE_EDITOR_FIXES_2026_08.md`](../architecture/ARTICLE_EDITOR_FIXES_2026_08.md) |
+| AI generate job | `Jobs/GenerateMediaJob` — dispatch immediately (not only `afterResponse`); hang/placeholder: `ARTICLE_EDITOR_FIXES_2026_08.md` _(archived)_ |
 | Featured / Gallery sidebar UI | `media/resources/js/editor/modules/featured|gallery/*` — labels via content `i18n.js` `t()` |
 | Image routing | `ImageRoutingStrategy` / `ImageCapabilityResolver` / `GeminiModelVersionPolicy` |
 | Frontend | `seoMediaApi.js`, `watermarkApi.js`, `media-image-editor-page.jsx`, `watermark-editor-page.jsx`, Media Library Alpine |
@@ -236,7 +236,7 @@ $PHP_BIN vendor/bin/phpunit --filter=ArticleEditorContextPreservationContractTes
 ## 16. Related documents
 
 - [ARTICLE_EDITOR.md](ARTICLE_EDITOR.md) — picker, gallery, fix slug all
-- [ARTICLE_EDITOR_FIXES_2026_08.md](../architecture/ARTICLE_EDITOR_FIXES_2026_08.md) — Featured/Gallery locale (`t()`), AI media placeholder/hang/double-image, `GenerateMediaJob` dispatch
+- ARTICLE_EDITOR_FIXES_2026_08.md _(archived)_ — Featured/Gallery locale (`t()`), AI media placeholder/hang/double-image, `GenerateMediaJob` dispatch
 - [WORDPRESS_BRIDGE.md](WORDPRESS_BRIDGE.md) — attachment import REST
 - [SITE_SYNC.md](SITE_SYNC.md) — catalog sync ≠ media upload
 - [DATA_AND_RUNTIME_BOUNDARIES.md](../architecture/DATA_AND_RUNTIME_BOUNDARIES.md)

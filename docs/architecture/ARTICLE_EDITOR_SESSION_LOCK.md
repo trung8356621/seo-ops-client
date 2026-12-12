@@ -2,7 +2,7 @@
 
 > Status: Implemented (Phase 1) + Enforcement (Phase 1.1)  
 > Task IDs: `article-editor-session-lock-v1`, `article-editor-session-lock-enforcement`  
-> Inventory: [`ARTICLE_EDITOR_SEPARATION_INVENTORY.md`](ARTICLE_EDITOR_SEPARATION_INVENTORY.md)  
+> Inventory: `ARTICLE_EDITOR_SEPARATION_INVENTORY.md` _(archived)_  
 > Related persistence: [`ARTICLE_EDITOR_JSON_PERSISTENCE.md`](ARTICLE_EDITOR_JSON_PERSISTENCE.md)  
 > Module SoT: [`../modules/ARTICLE_EDITOR.md`](../modules/ARTICLE_EDITOR.md)
 
@@ -30,7 +30,7 @@
 - `PUT .../editor-sessions/{session}/document` — save/autosave
 - `POST .../editor-sessions/{session}/close` — atomic save + release
 - `DELETE .../editor-sessions/{session}` — release after ACK only
-- `POST .../editor-sessions/takeover` — **deprecated** (manager+ with confirmation). Exclusive UI does not call; keep until product/ops ACK. See [`ARTICLE_EDITOR_LEGACY_CLEANUP.md`](ARTICLE_EDITOR_LEGACY_CLEANUP.md).
+- `POST .../editor-sessions/takeover` — **deprecated** (manager+ with confirmation). Exclusive UI does not call; keep until product/ops ACK. See `ARTICLE_EDITOR_LEGACY_CLEANUP.md` _(archived)_.
 
 ### Atomic close
 

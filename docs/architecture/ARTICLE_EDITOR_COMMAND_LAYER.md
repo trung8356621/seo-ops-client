@@ -84,4 +84,4 @@ AI Chat generate/insert uses host actions + existing insert_image / media pipeli
 
 ## Legacy cleanup
 
-Duplicate insert_faq_placeholder insertion-module handler removed; canonical aqCommands. Zero-caller structure/compat commands retained as deprecated registry surface. See [ARTICLE_EDITOR_LEGACY_CLEANUP.md](ARTICLE_EDITOR_LEGACY_CLEANUP.md).
+Duplicate insert_faq_placeholder insertion-module handler removed; canonical aqCommands. Zero-caller structure/compat commands retained as deprecated registry surface. See ARTICLE_EDITOR_LEGACY_CLEANUP.md _(archived)_.

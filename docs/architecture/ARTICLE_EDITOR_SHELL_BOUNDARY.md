@@ -73,4 +73,4 @@ Not allowed for shell:
 
 ## Legacy cleanup
 
-Internal orphan CustomEvents removed; shell bridge events retained. See [ARTICLE_EDITOR_LEGACY_CLEANUP.md](ARTICLE_EDITOR_LEGACY_CLEANUP.md).
+Internal orphan CustomEvents removed; shell bridge events retained. See ARTICLE_EDITOR_LEGACY_CLEANUP.md _(archived)_.

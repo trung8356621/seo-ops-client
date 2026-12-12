@@ -176,6 +176,6 @@ See also: [AI_EXECUTION_ROUTING.md](../architecture/AI_EXECUTION_ROUTING.md) §4
 
 - [SERVICE_ARCHITECTURE.md](../architecture/SERVICE_ARCHITECTURE.md)
 - [ADDON_ARCHITECTURE.md](../architecture/ADDON_ARCHITECTURE.md)
-- [NEW_AGENT_HANDOFF.md](../architecture/NEW_AGENT_HANDOFF.md)
+- NEW_AGENT_HANDOFF.md _(archived)_
 - [AI_EXECUTION_ROUTING.md](../architecture/AI_EXECUTION_ROUTING.md)
 - [SITE_MCP_AND_DOMAINS.md](SITE_MCP_AND_DOMAINS.md) — domain / Global SEO bar context (shortcut only)

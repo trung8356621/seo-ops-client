@@ -13,7 +13,7 @@ Canonical SoT for SEO **domain context** architecture: MCP-independent slices, a
 
 AI discovery/selective read over this registry (internal): [`SEO_MCP_ROUTER.md`](../modules/SEO_MCP_ROUTER.md).  
 Canonical external HTTP read: [`SEO_ACCESS_API.md`](../api/SEO_ACCESS_API.md).  
-Retired MCP HTTP pointer: [`SEO_SERVICE_API.md`](../api/SEO_SERVICE_API.md).
+Retired MCP HTTP pointer: `SEO_SERVICE_API.md` _(archived)_.
 
 ## Architecture
 

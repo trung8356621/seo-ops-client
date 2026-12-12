@@ -97,4 +97,4 @@ Editor loads TipTap schema via internal runtime registry wrapping the same `arti
 
 ## Legacy cleanup
 
-All JSON persistence flags **retained** (no flag deletion in cleanup). See [ARTICLE_EDITOR_LEGACY_CLEANUP.md](ARTICLE_EDITOR_LEGACY_CLEANUP.md).
+All JSON persistence flags **retained** (no flag deletion in cleanup). See ARTICLE_EDITOR_LEGACY_CLEANUP.md _(archived)_.

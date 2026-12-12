@@ -2,7 +2,7 @@
 
 > Status: Canonical after Task 9 refactor closure  
 > Last verified: 2026-09-05  
-> Handoff: [NEW_AGENT_HANDOFF.md](NEW_AGENT_HANDOFF.md) · Shell: [SEO_CONTENT_AI_COMPAT_SHELL.md](SEO_CONTENT_AI_COMPAT_SHELL.md)  
+> Handoff: NEW_AGENT_HANDOFF.md _(archived)_ · Shell: [SEO_CONTENT_AI_COMPAT_SHELL.md](SEO_CONTENT_AI_COMPAT_SHELL.md)  
 > Column map: [ARTICLE_COLUMN_OWNERSHIP.json](ARTICLE_COLUMN_OWNERSHIP.json)
 
 ## Core
@@ -84,9 +84,9 @@ See [FINAL_DATABASE_ARCHITECTURE.md](FINAL_DATABASE_ARCHITECTURE.md) and [DB_REP
 
 Start here:
 
-1. [NEW_AGENT_HANDOFF.md](NEW_AGENT_HANDOFF.md) — where to look, SoT maps, do-nots, first commands  
+1. NEW_AGENT_HANDOFF.md _(archived)_ — where to look, SoT maps, do-nots, first commands  
 2. [SEO_CONTENT_AI_COMPAT_SHELL.md](SEO_CONTENT_AI_COMPAT_SHELL.md) — what remains under SeoContentAi and why  
-3. [POST_REFACTOR_MANUAL_CHECKLIST.md](POST_REFACTOR_MANUAL_CHECKLIST.md) — USER browser / WP verification debt  
+3. POST_REFACTOR_MANUAL_CHECKLIST.md _(archived)_ — USER browser / WP verification debt  
 
 **Architecture refactor is CLOSED.** No Task 10 redesign wave.
 
@@ -156,5 +156,5 @@ Domain backends stay separate (do not over-unify). Drawer submit paths:
 - Agent/MCP `content_project.add_items` is a separate product surface (not this UI contract)
 - SEO issue / automation assignment (`SeoIssueProjectTaskAssignmentService`, `AssignmentCallerBridge`) stay on their own product surfaces — not this drawer
 
-Callers: article table, Article Editor overflow, SEO Audit, keyword table/detail/link-map, link bubble. See [`CONTENT_PROJECTS.md`](../modules/CONTENT_PROJECTS.md) § Assign UI and [`CONTENT_PROJECT_ASSIGN_UI_2026_08.md`](CONTENT_PROJECT_ASSIGN_UI_2026_08.md).
+Callers: article table, Article Editor overflow, SEO Audit, keyword table/detail/link-map, link bubble. See [`CONTENT_PROJECTS.md`](../modules/CONTENT_PROJECTS.md) § Assign UI and `CONTENT_PROJECT_ASSIGN_UI_2026_08.md` _(archived)_.
 

@@ -101,17 +101,17 @@ Route binding: edit/view **does not** 404 when global domain ≠ `article.site_i
 | Display score | Recomputed from violations + current registry deductions | Stale `seo_score` alone for UI truth |
 | Conflict tokens | `updated_at` + content hash | Force overwrite without `canForceArticleContentOverwrite` |
 | Manual save stamp | `last_manual_saved_at` | Touching `updated_at` for CP row semantics |
-| Featured / gallery | Laravel `media_snapshot` + REST mutations | See [`ARTICLE_EDITOR_MEDIA_SNAPSHOT.md`](../architecture/ARTICLE_EDITOR_MEDIA_SNAPSHOT.md) |
+| Featured / gallery | Laravel `media_snapshot` + REST mutations | See `ARTICLE_EDITOR_MEDIA_SNAPSHOT.md` _(archived)_ |
 | Immediate SEO analysis (editor) | Current draft `createCurrentDraftAnalysisSnapshot` + React `composeImmediateArticleAnalysis` + Laravel `analysisPolicy` / `externalFacts` | Persisted `seo-summary`, PHP preview score, or Livewire `seo-analyze-result` as live UI SoT — see [`ARTICLE_EDITOR_ANALYSIS_OWNERSHIP.md`](../architecture/ARTICLE_EDITOR_ANALYSIS_OWNERSHIP.md) |
 | Editor document traversal | TipTap JSON `DocumentModel` + selectors | Raw HTML regex for analysis — see [`ARTICLE_EDITOR_DOCUMENT_MODEL.md`](../architecture/ARTICLE_EDITOR_DOCUMENT_MODEL.md) |
 | Document mutations | `executeEditorCommand` command layer | Direct `editor.chain()` in widgets — see [`ARTICLE_EDITOR_COMMAND_LAYER.md`](../architecture/ARTICLE_EDITOR_COMMAND_LAYER.md) |
 | Canonical editable document | `articles.editor_document` TipTap envelope; `body` derived HTML | HTML-only save as SoT — see [`ARTICLE_EDITOR_JSON_PERSISTENCE.md`](../architecture/ARTICLE_EDITOR_JSON_PERSISTENCE.md) |
 | Editor module wiring | Runtime slots + `EditorSidebarPortalHost` / toolbar registry / nav API | Hard-coded panel switch in `SeoArticleEditor` — see [`ARTICLE_EDITOR_RUNTIME.md`](../architecture/ARTICLE_EDITOR_RUNTIME.md) |
 | Editor dock navigation (6C.1) | React `EditorSidebarNavigation` + runtime `openPanel` / health store (no dock search UI) | Alpine chips/`activePanel`/health SoT — Blade mount roots only; Publishing shell boundary — [`ARTICLE_EDITOR_SHELL_BOUNDARY.md`](../architecture/ARTICLE_EDITOR_SHELL_BOUNDARY.md) |
-| Links/FAQ/CTA modules (6C.2) | Runtime sidebar panels + command host actions; FAQ extract REST | Old `ArticleEditorModuleHost` Links/FAQ branches + insert CustomEvent — see [`ARTICLE_EDITOR_RUNTIME.md`](../architecture/ARTICLE_EDITOR_RUNTIME.md) + [`ARTICLE_EDITOR_LEGACY_CLEANUP.md`](../architecture/ARTICLE_EDITOR_LEGACY_CLEANUP.md) |
+| Links/FAQ/CTA modules (6C.2) | Runtime sidebar panels + command host actions; FAQ extract REST | Old `ArticleEditorModuleHost` Links/FAQ branches + insert CustomEvent — see [`ARTICLE_EDITOR_RUNTIME.md`](../architecture/ARTICLE_EDITOR_RUNTIME.md) + `ARTICLE_EDITOR_LEGACY_CLEANUP.md` _(archived)_ |
 | Domain link list (Links panel) | Client soft lexical matcher + occurrence locate/insert; catalog from SEO resolver | Server exact-phrase as live count SoT; Internal Links matcher reuse — [`ARTICLE_EDITOR_DOMAIN_LINK_LIST.md`](../architecture/ARTICLE_EDITOR_DOMAIN_LINK_LIST.md) |
-| Featured/Gallery + Shared Media Picker (6C.3) | React panels + `openMediaPicker` modes + media snapshot APIs | Alpine Featured/Gallery draft + Alpine media modal — see [`ARTICLE_EDITOR_MEDIA_SNAPSHOT.md`](../architecture/ARTICLE_EDITOR_MEDIA_SNAPSHOT.md) |
-| AI Chat runtime (6C.4) | `article-editor.ai` + host generate actions; ModuleHost removed | Legacy ModuleHost — see [`ARTICLE_EDITOR_RUNTIME_COMPLETION.md`](../architecture/ARTICLE_EDITOR_RUNTIME_COMPLETION.md) |
+| Featured/Gallery + Shared Media Picker (6C.3) | React panels + `openMediaPicker` modes + media snapshot APIs | Alpine Featured/Gallery draft + Alpine media modal — see `ARTICLE_EDITOR_MEDIA_SNAPSHOT.md` _(archived)_ |
+| AI Chat runtime (6C.4) | `article-editor.ai` + host generate actions; ModuleHost removed | Legacy ModuleHost — see `ARTICLE_EDITOR_RUNTIME_COMPLETION.md` _(archived)_ |
 | FAQ domain | Laravel `faq_snapshot` API (`seo_faqs`); React draft/preview | Livewire FAQ shadow / LS SoT — see [`ARTICLE_EDITOR_WIDGETS_OWNERSHIP.md`](../architecture/ARTICLE_EDITOR_WIDGETS_OWNERSHIP.md) |
 | FAQ content vs schema (SEO) | `articleFaqCanonicalState.js` (`faq_missing` / `faq_schema_missing`); lazy `initialFaqs={undefined}` | Equating “has FAQ questions” with “has FAQ schema” |
 | Reviews panel load | Resolve success **or** failure (`reviewsLoaded`); warn + Refresh on fail | Endless `!loaded` spinner |
@@ -369,7 +369,7 @@ npm run build
 
 ## 17. Related documents
 
-- [ARTICLE_EDITOR_FIXES_2026_08.md](../architecture/ARTICLE_EDITOR_FIXES_2026_08.md) — outline local-first, AI media hang/double-image, locale pass (2026-08)
+- ARTICLE_EDITOR_FIXES_2026_08.md _(archived)_ — outline local-first, AI media hang/double-image, locale pass (2026-08)
 - [ARTICLE_EDITOR_WIDGET_LOCKS.md](../architecture/ARTICLE_EDITOR_WIDGET_LOCKS.md) — frozen Featured/Images/Publishing/Status
 - [ARTICLE_EDITOR_WIDGETS_OWNERSHIP.md](../architecture/ARTICLE_EDITOR_WIDGETS_OWNERSHIP.md) — FAQ/CTA/Reviews + FAQ vs schema
 - [ARTICLE_EDITOR_DOMAIN_LINK_LIST.md](../architecture/ARTICLE_EDITOR_DOMAIN_LINK_LIST.md) — Domain link list soft match / locate / insert

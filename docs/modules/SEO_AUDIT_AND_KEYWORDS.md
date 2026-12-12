@@ -251,11 +251,11 @@ Worker must listen `seo` for rank jobs. No Queue Manager UI. Retired: `Recluster
 ## 16. Related documents
 
 - [KEYWORD_MCP.md](../contracts/KEYWORD_MCP.md) — Keyword MCP Type 1 + Type 2 (**CLOSED — v1**)
-- [bugs/keyword-mcp-type-2-deferred.md](../../bugs/keyword-mcp-type-2-deferred.md) — Type 2 deferred debt (not v1 blockers)
+- bugs/keyword-mcp-type-2-deferred.md _(archived)_ — Type 2 deferred debt (not v1 blockers)
 - Sibling addons [TOPIC_CORE.md](../../../omnichannel-addons/docs/modules/TOPIC_CORE.md) — site-scoped Topic membership / DNA
 - [ARTICLE_EDITOR.md](ARTICLE_EDITOR.md) — scoring client + save triggers score job
 - [CONTENT_PROJECTS.md](CONTENT_PROJECTS.md) — assign / Audit Notes DNA / Site Planning
-- [CONTENT_PROJECT_ASSIGN_UI_2026_08.md](../architecture/CONTENT_PROJECT_ASSIGN_UI_2026_08.md) — 2026-08 assign consolidation
+- CONTENT_PROJECT_ASSIGN_UI_2026_08.md _(archived)_ — 2026-08 assign consolidation
 - [SITE_MCP_AND_DOMAINS.md](SITE_MCP_AND_DOMAINS.md) — domain sync feeding articles; Site MCP draft topical profile ≠ Keyword Landscape
 - [AGENT_AND_MCP_CONTRACTS.md](../contracts/AGENT_AND_MCP_CONTRACTS.md)
 - [SEEDING.md](SEEDING.md) — Seeding Topic / Link Intelligence (separate from Keywords)

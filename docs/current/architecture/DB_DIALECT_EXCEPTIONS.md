@@ -1,6 +1,6 @@
 # Database dialect exceptions (active runtime)
 
-Current production database: **MySQL**. This file enumerates **active runtime** database-specific SQL that remains after the pre-host ORM/QB cleanup.
+Current production database: **PostgreSQL 16** (native VPS, since 2026-12-06); MySQL is only a local compatibility lane. This file enumerates **active runtime** database-specific SQL that remains after the pre-host ORM/QB cleanup.
 
 Not listed: historical migrations, debug scripts, test-only SQL, portable raw SQL (`1 = 0`, `COUNT`, `CASE WHEN`, `COALESCE`, Laravel `lockForUpdate()`), Import/Export internals owned by another task (except a one-line boundary), Keyword/Topic redesign (except a deferred boundary).
 

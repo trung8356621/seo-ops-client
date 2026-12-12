@@ -1,13 +1,8 @@
-# Current documentation (canonical for agents)
+# Current documentation (supplementary)
 
-This directory is the **only** current canonical docs namespace for AI/code agents.
-
-- **Current source code is final authority.**
-- Docs outside `docs/current/` may be legacy or outdated. Do not treat them as architecture source of truth unless verified against current source.
-- `docs/archive/` is reference/history only.
-- If a document here conflicts with source, **source wins** — then update `docs/current/` to match.
-
-Do not rewrite the rest of `docs/` from this tree. A dedicated documentation audit will archive/move old docs later.
+Current docs for Topic grouping, semantic integration and database dialect. The canonical index is
+[../README.md](../README.md). Current source code is the final authority: if a doc conflicts with source, source wins and
+the doc is fixed.
 
 ## Index
 

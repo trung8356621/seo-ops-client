@@ -2,7 +2,7 @@
 
 > Status: Implemented (Phase 2B)  
 > Task ID: `article-editor-analysis-ownership-phase-2b`  
-> Related: [`ARTICLE_EDITOR_MEDIA_SNAPSHOT.md`](ARTICLE_EDITOR_MEDIA_SNAPSHOT.md), [`ARTICLE_EDITOR_SESSION_LOCK.md`](ARTICLE_EDITOR_SESSION_LOCK.md)
+> Related: `ARTICLE_EDITOR_MEDIA_SNAPSHOT.md` _(archived)_, [`ARTICLE_EDITOR_SESSION_LOCK.md`](ARTICLE_EDITOR_SESSION_LOCK.md)
 
 ## Ownership
 
@@ -76,4 +76,4 @@ FAQ / CTA ownership is documented in [`ARTICLE_EDITOR_WIDGETS_OWNERSHIP.md`](ART
 
 ## Legacy cleanup
 
-Orphan seo-editor-seo-analysis-updated producer removed. Analysis ownership unchanged. See [ARTICLE_EDITOR_LEGACY_CLEANUP.md](ARTICLE_EDITOR_LEGACY_CLEANUP.md).
+Orphan seo-editor-seo-analysis-updated producer removed. Analysis ownership unchanged. See ARTICLE_EDITOR_LEGACY_CLEANUP.md _(archived)_.

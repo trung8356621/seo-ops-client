@@ -8,7 +8,7 @@
 
 ## Shape
 
-Omnichannel SaaS client: **Laravel 12 / PHP 8.2+ / Filament v3 / MySQL multi-connection**.
+Omnichannel SaaS client: **Laravel 12 / PHP 8.2+ / Filament v3 / multi-connection database (PostgreSQL 16 in production)**. Connection names (`mysql`, `omi_seo_ai`, …) are logical Laravel keys. Production (native VPS, since 2026-12-06) runs PostgreSQL 16: `seo_ops_core`, `seo_ops_seo`, `seo_ops_seeding`, `seo_ops_social`.
 
 | Plane | Path | Role |
 |-------|------|------|

@@ -195,7 +195,7 @@ Assign UI        ──► shared drawer ──► existing domain assign servic
 
 ### Assign to Content Project (shared UI)
 
-User-facing “Assign to Content Project” is **one right-side drawer**, not a centered Filament modal. `AssignToContentProjectModal` / Livewire tag `assign-to-content-project-modal` are **aliases** of the same drawer. Architecture rule: [`ADDON_ARCHITECTURE.md`](../architecture/ADDON_ARCHITECTURE.md) § Assign UI; changelog: [`CONTENT_PROJECT_ASSIGN_UI_2026_08.md`](../architecture/CONTENT_PROJECT_ASSIGN_UI_2026_08.md).
+User-facing “Assign to Content Project” is **one right-side drawer**, not a centered Filament modal. `AssignToContentProjectModal` / Livewire tag `assign-to-content-project-modal` are **aliases** of the same drawer. Architecture rule: [`ADDON_ARCHITECTURE.md`](../architecture/ADDON_ARCHITECTURE.md) § Assign UI; changelog: `CONTENT_PROJECT_ASSIGN_UI_2026_08.md` _(archived)_.
 
 SEO panel mounts **once**: `@livewire('assign-to-content-project-drawer')` (`SeoPanelProvider` — consume only; Blade SoT stays in `content`).
 
@@ -680,7 +680,7 @@ Freeze grep invariants: no production `ContentProjectBulkRerunService`, `Content
 - [ARTICLE_EXECUTION_HISTORY.md](ARTICLE_EXECUTION_HISTORY.md) — per-article Workflow tab (canvas + AI Calls overlay)
 - [SEO_AUDIT_AND_KEYWORDS.md](SEO_AUDIT_AND_KEYWORDS.md) — Audit / KI assign callers
 - [ADDON_ARCHITECTURE.md](../architecture/ADDON_ARCHITECTURE.md) — Assign UI contract (CLOSED)
-- [CONTENT_PROJECT_ASSIGN_UI_2026_08.md](../architecture/CONTENT_PROJECT_ASSIGN_UI_2026_08.md) — 2026-08 assign consolidation
+- CONTENT_PROJECT_ASSIGN_UI_2026_08.md _(archived)_ — 2026-08 assign consolidation
 - [ARTICLE_EDITOR_JSON_PERSISTENCE.md](../architecture/ARTICLE_EDITOR_JSON_PERSISTENCE.md) — CP body writers must invalidate/update `editor_document` (not HTML-only silent)
 - Architecture freeze: `docs/architecture/ARCHITECTURE_FREEZE_V1.md` / `ARCHITECTURE_DECISIONS.md`
 - Historical detail: `docs/archive/content-projects/*`

@@ -94,7 +94,7 @@ Deprecated as internal React bus — listed in `SHELL_COMPAT_DEPRECATED_EVENTS`.
 - Shell bridge owns AI open/close layout sync; AI panel uses host generate actions (no internal open/close/generate events).
 - Link bubble via `EditorInspectorBubbleHost` (`bubble.link`).
 - Alpine dead media-picker fields/methods removed.
-- Completion doc: [`ARTICLE_EDITOR_RUNTIME_COMPLETION.md`](ARTICLE_EDITOR_RUNTIME_COMPLETION.md).
+- Completion doc: `ARTICLE_EDITOR_RUNTIME_COMPLETION.md` _(archived)_.
 
 ## Remaining (post-6C)
 

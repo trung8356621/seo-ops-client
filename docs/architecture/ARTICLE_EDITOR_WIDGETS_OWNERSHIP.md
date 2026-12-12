@@ -2,7 +2,7 @@
 
 > Status: Implemented (Phase 2C)  
 > Task ID: `article-editor-widgets-ownership-phase-2c`  
-> Related: [`ARTICLE_EDITOR_ANALYSIS_OWNERSHIP.md`](ARTICLE_EDITOR_ANALYSIS_OWNERSHIP.md), [`ARTICLE_EDITOR_MEDIA_SNAPSHOT.md`](ARTICLE_EDITOR_MEDIA_SNAPSHOT.md), [`ARTICLE_EDITOR_SESSION_LOCK.md`](ARTICLE_EDITOR_SESSION_LOCK.md)
+> Related: [`ARTICLE_EDITOR_ANALYSIS_OWNERSHIP.md`](ARTICLE_EDITOR_ANALYSIS_OWNERSHIP.md), `ARTICLE_EDITOR_MEDIA_SNAPSHOT.md` _(archived)_, [`ARTICLE_EDITOR_SESSION_LOCK.md`](ARTICLE_EDITOR_SESSION_LOCK.md)
 
 ## Ownership
 
@@ -112,4 +112,4 @@ Phase 6C.4: AI Chat **UI** owned by `article-editor.ai`; generate/apply via host
 
 ## Legacy cleanup
 
-CTA insert aliases + Phase2C editorInsertionCommands facade removed. See [ARTICLE_EDITOR_LEGACY_CLEANUP.md](ARTICLE_EDITOR_LEGACY_CLEANUP.md).
+CTA insert aliases + Phase2C editorInsertionCommands facade removed. See ARTICLE_EDITOR_LEGACY_CLEANUP.md _(archived)_.

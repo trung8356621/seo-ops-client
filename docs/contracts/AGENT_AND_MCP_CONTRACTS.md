@@ -5,6 +5,8 @@
 > Last verified: 2026-09-26  
 > Supersedes: `docs/archive/content-projects/CONTENT_PROJECT_AGENT_GATEWAY.md`, `docs/archive/content-projects/CONTENT_PROJECT_MCP_TOOLS.md`, `docs/archive/content-projects/CONTENT_PROJECT_AGENT_CAPABILITIES.md`, `docs/archive/content-projects/CONTENT_PROJECT_AGENT_SECURITY.md`, `docs/archive/content-projects/CONTENT_PROJECT_AGENT_APPROVALS.md`, `docs/archive/content-projects/CONTENT_PROJECT_AGENT_PLANNER.md`, `docs/archive/content-projects/CONTENT_PROJECT_AGENT_PLAN_LIFECYCLE.md`, `docs/archive/content-projects/CONTENT_PROJECT_AGENT_WORKFLOWS.md`, `docs/archive/agent/AGENT_CONFIRMATION.md`, `docs/archive/agent/AGENT_SLASH_COMMANDS.md` (contract slices)
 
+**External Agent MCP** (Native Manager Desktop and external agents): `POST /api/v1/external-agent/mcp` — tools in `app/Api/ExternalAgent/ExternalAgentMcpController.php`, guide package `resources/external-agent/**` (served by `ExternalAgentGuidePackage`). This document covers the Content Project MCP below.
+
 Module UX: `docs/modules/AGENT_WORKSPACE.md` (legacy isolated). Automation owners: `docs/modules/AUTOMATION.md`.  
 Keyword MCP (Landscape Type 1 + Relationship Type 2): [`KEYWORD_MCP.md`](KEYWORD_MCP.md).  
 Domain context gateways (Site / Keywords / Relationship / GSC): [`CONTEXT_GATEWAYS.md`](CONTEXT_GATEWAYS.md).

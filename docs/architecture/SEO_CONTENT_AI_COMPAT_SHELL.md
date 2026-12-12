@@ -2,7 +2,7 @@
 
 > Status: Canonical (compatibility-only)  
 > Last verified: 2026-08-10  
-> Architecture: [ADDON_ARCHITECTURE.md](ADDON_ARCHITECTURE.md) · Handoff: [NEW_AGENT_HANDOFF.md](NEW_AGENT_HANDOFF.md)
+> Architecture: [ADDON_ARCHITECTURE.md](ADDON_ARCHITECTURE.md) · Handoff: NEW_AGENT_HANDOFF.md _(archived)_
 
 ## Why the shell still exists
 

@@ -2,12 +2,14 @@
 
 > Status: Canonical after 2026-08-10 DB plane cutover (+ 2026-09-05 Service / Seeding planes)  
 > Last verified: 2026-09-05  
-> Related: [ADDON_ARCHITECTURE.md](ADDON_ARCHITECTURE.md) · [SERVICE_ARCHITECTURE.md](SERVICE_ARCHITECTURE.md) · [NEW_AGENT_HANDOFF.md](NEW_AGENT_HANDOFF.md) · [DB_REPOSITORY_OWNERSHIP.json](DB_REPOSITORY_OWNERSHIP.json)
+> Related: [ADDON_ARCHITECTURE.md](ADDON_ARCHITECTURE.md) · [SERVICE_ARCHITECTURE.md](SERVICE_ARCHITECTURE.md) · NEW_AGENT_HANDOFF.md _(archived)_ · [DB_REPOSITORY_OWNERSHIP.json](DB_REPOSITORY_OWNERSHIP.json)
 
 ## Planes
 
 | Plane | Connection | Physical DB | Role |
 |-------|------------|-------------|------|
+> Connection names (`mysql`, `omi_seo_ai`, …) are logical Laravel keys. Production (native VPS, since 2026-12-06) runs PostgreSQL 16: `seo_ops_core`, `seo_ops_seo`, `seo_ops_seeding`, `seo_ops_social`.
+
 | Client Core | `mysql` (`database.default` / `core_connection`) | **`omi_client`** | Users, billing, sites, **Service catalog + ServiceDatabaseConnection**, queue/cache, automation |
 | SEO Service | `omi_seo_ai` | **`omi_seo_ai`** (via ServiceDatabaseConnection) | Articles, keywords, prompts, media, projects, link maps, WP sync state |
 | Seeding Service | `omi_seeding` | **`omi_seeding`** (via ServiceDatabaseConnection) | Infrastructure plane; business workspace = localStorage this phase |

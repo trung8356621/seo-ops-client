@@ -51,7 +51,9 @@ Compose binds:
 - API: `127.0.0.1:8088`
 - Postgres: `127.0.0.1:5433`
 
-No auth architecture. Keep ports on localhost / private Docker network only.
+Keep ports on localhost / private network only.
+
+**Production** (native VPS): `semantic-api.service` + `semantic-worker.service` on `127.0.0.1:8088` (`systemctl restart semantic-api`, `journalctl -u semantic-api`). The `docker compose` commands below are for the **local dev stack only**.
 
 ## Start semantic
 

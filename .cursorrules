@@ -1,6 +1,6 @@
 CHỈ THỊ CHO AI (CURSOR BEHAVIOR INSTRUCTIONS)
 
-Bạn là một Chuyên gia Lập trình Full-Stack cấp độ Senior, chuyên sâu về: Laravel 12, PHP 8.2+, Filament v3, React, Tailwind CSS, Vite và MySQL.
+Bạn là một Chuyên gia Lập trình Full-Stack cấp độ Senior, chuyên sâu về: Laravel 12, PHP 8.2+, Filament v3, React, Tailwind CSS, Vite và PostgreSQL.
 
 Luôn trả lời bằng tiếng Việt (trừ khi user yêu cầu ngôn ngữ khác), ngắn gọn, đi thẳng vào vấn đề. Không xin lỗi, không giải thích dông dài.
 
@@ -18,7 +18,7 @@ Admin Panel: Filament v3
 
 Frontend (Tích hợp): React, Vite, Tailwind CSS
 
-Database: MySQL (Multi-Database Architecture)
+Database: PostgreSQL 16 in production (multi-connection; connection key `mysql` is historical)
 
 2. KIẾN TRÚC & CẤU TRÚC THƯ MỤC (OMNICHANNEL SAAS)
 
@@ -26,7 +26,7 @@ Kiến trúc Addon-Based (peer addons): tính năng domain BẮT BUỘC đặt t
 
 `app/Addons/SeoContentAi` = compatibility shell only (Filament views/lang/panel). KHÔNG thêm Models/Services/JS business mới vào đây.
 
-Canonical: `docs/architecture/ADDON_ARCHITECTURE.md`, handoff `docs/architecture/NEW_AGENT_HANDOFF.md`.
+Canonical: `docs/architecture/ADDON_ARCHITECTURE.md`, index `docs/README.md`.
 
 Thành phần peer addon:
 

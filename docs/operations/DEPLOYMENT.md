@@ -1,120 +1,61 @@
 # Deployment
 
 > Status: Canonical  
-> Owner: SeoContentAi (+ core ops)  
-> Last verified: 2026-09-24  
-> Supersedes: `docs/archive/operations/CONTENT_PROJECT_ENGINE_PRODUCTION.md` (durable deploy checklist only — not phase rollout narrative)
+> Owner: core ops  
+> Last verified: 2026-12-12 (native VPS)
 
-Short production checklist. Deep semantics: [SCHEDULER_AND_WORKERS.md](SCHEDULER_AND_WORKERS.md).  
-**aaPanel workers + Final smoke test:** [AAPANEL_QUEUE_RUNTIME.md](AAPANEL_QUEUE_RUNTIME.md).
+Production is a **native VPS** (Ubuntu 24.04, `seo-ops.duckdns.org` / 221.132.16.15): nginx, `php8.3-fpm`, PostgreSQL 16 +
+pgvector (source of truth since 2026-12-06), redis, systemd. **No Docker, no MySQL, no aaPanel.** There is no separate
+test environment (D-74): features are deployed to this host and accepted live; Edit Article and Content Project must keep
+working.
 
-## 1. Code + cache
+| Item | Value |
+| --- | --- |
+| Client | `/www/wwwroot/seo-ops-client` (PHP user `www-data`) |
+| Addons | `/www/wwwroot/seo-ops-addons` |
+| Semantic engine | `semantic-api.service` + `semantic-worker.service`, `http://127.0.0.1:8088`, code `/www/seo-ops-semantic` |
+| Scheduler + queue workers | `/etc/cron.d/seo-ops` (see [SCHEDULER_AND_WORKERS.md](SCHEDULER_AND_WORKERS.md)) |
+| Logs | `storage/logs/web-app-*.log`, `journalctl -u semantic-api`, `/var/log/nginx/seo-ops.*.log`, `/var/log/postgresql/` |
 
-Use the **same PHP binary** as queue/cron (do not guess `/usr/bin/php`).
+## 1. Deploy (file copy)
 
-```text
-{PHP_BIN} artisan config:clear
-{PHP_BIN} artisan config:cache
-{PHP_BIN} artisan optimize:clear
-{PHP_BIN} artisan queue:restart
-```
+1. Backup first in `/root/backups/<name>-<UTC ts>/`: `pg_dump -Fc` of the touched databases (`seo_ops_core`,
+   `seo_ops_seo`, …) and a `tar` of every file that will be overwritten + the list of new files.
+2. Check drift: the files on the host must match the commit you deploy from (md5, ignore CR).
+3. Copy files from `git archive <commit>`; keep owner/mode of overwritten files, new files `www-data:www-data 644`;
+   `php -l` each PHP file.
+4. Migrations (if any): `php artisan migrate --force` (as `www-data`).
+5. Caches: `php artisan optimize:clear && php artisan config:cache`; `php artisan queue:restart` when queued code changed
+   (Site Sync, Content Project, automation); `systemctl reload php8.3-fpm`.
+6. Frontend: `npm run build` locally when Vite entries changed, deploy `public/build`.
+7. Semantic engine: copy files, import-check with `.venv/bin/python -c "import app.api.app"`, then
+   `systemctl restart semantic-api` (a copied file is not live until restart) and check `/health/ready`.
 
-- Frontend: `npm run build` when Vite entries changed (CP run UI, Agent, editor).  
-- OPcache: reload PHP-FPM when `validate_timestamps=0`.  
-- SEO DB: bootstrap `omi_seo_ai` from Admin → SEO Database Connections before addon migrate.
-- **Site Sync V3:** `queue:restart` is mandatory after orchestrator/client/presenter/language-scope PHP changes — long-lived `queue:work` on `seo` otherwise keeps stale discover/progress behavior (e.g. UI “VI · Chính” with all-language total). See [modules/SITE_SYNC.md](../modules/SITE_SYNC.md) §17.2.
+## 2. Post-deploy checks
 
-`composer dump-autoload -o` is **not** required on every deploy. Use it only when troubleshooting a new class that runtime does not see (stale Composer classmap).
+- `php artisan seo:queue-runtime-check` exits 0 (retry_after > job timeout, dedicated `seo-content-run` consumer).
+  Repair: `sudo bash /www/wwwroot/seo-ops-client/scripts/ops/ensure-seo-content-run-cron.sh`.
+- Edit Article opens (manager + staff); Content Project list/editorial open.
+- Changed APIs answer 200; out-of-scope site → 403.
+- No new ERROR/CRITICAL in `web-app-*.log`; `failed_jobs` unchanged.
+- One Content Project generation smoke only when that path changed (dispatch ≠ consumed: check the job ran).
 
-## 2. Content Project queue post-deploy gate
+## 3. Rollback
 
-```bash
-cd /www/wwwroot/seo.teamviahe.com
+Restore the code tarball from the backup folder (and delete new files), `systemctl reload php8.3-fpm`
+(`restart semantic-api` for the engine). Roll back a migration only when its data may be lost; restore a database
+with `pg_restore -d <db> --clean <dump>` only as last resort.
 
-/usr/local/lsws/lsphp83/bin/php artisan optimize:clear
-/usr/local/lsws/lsphp83/bin/php artisan config:cache
-/usr/local/lsws/lsphp83/bin/php artisan seo:queue-runtime-check
-```
-
-`seo:queue-runtime-check` must exit **0 (PASS)** before relying on Content Project generation.
-It verifies `retry_after > job timeout` **and** host evidence of a dedicated `--queue=seo-content-run` consumer (native Ubuntu: `/etc/cron.d/seo-ops`).
-
-Native Ubuntu install/repair:
-
-```bash
-sudo bash /www/wwwroot/seo-ops-client/scripts/ops/ensure-seo-content-run-cron.sh
-```
-
-### Checklist
-
-- [ ] `seo:queue-runtime-check` exists in Artisan
-- [ ] Runtime safety command **PASS**
-- [ ] Effective queue connection = `database`
-- [ ] Effective `retry_after` = **1200**
-- [ ] Effective Content Project queue = `seo-content-run`
-- [ ] Dedicated aaPanel worker enabled
-- [ ] Shared worker excludes `seo-content-run`
-- [ ] Generate đúng một smoke-test item
-- [ ] Kiểm tra `failed_jobs`
-- [ ] Chỉ đóng audit sau smoke PASS
-
-**Rule:** Code dispatch thành công **không** đồng nghĩa job đã được worker consume.
-
-Smoke procedure (SoT): [AAPANEL_QUEUE_RUNTIME.md](AAPANEL_QUEUE_RUNTIME.md) §5 Operator smoke checklist.  
-Worker ownership: [SCHEDULER_AND_WORKERS.md](SCHEDULER_AND_WORKERS.md).
-
-## 3. Workers (minimum queues)
+## 4. Queues (minimum)
 
 | Queue | Worker | Why |
 |-------|--------|-----|
-| `automation-critical` | automation-critical | `ExecuteAutomationRuleJob` |
-| `automation-external` | automation-external | WP / external action nodes only |
-| `automation-policy` | automation-policy | `DispatchContentProjectAutomationPoliciesJob` |
-| `seo-audit` | SEO maintenance (low concurrency) | `AuditLinkStatusJob` — not on WP publish worker |
-| `automation` | general | Automation node default queue |
-| `seo` | general | Site Sync steps/inbound, manual WP sync, many SEO jobs |
-| `media_generation` | general | Image pipeline when used |
-| `default` | general | Filament/Laravel queued notifications without `onQueue()` |
-| `seo-content-run` | **Dedicated** CP worker | `RunContentProjectArticleJob` (`$timeout=900`, `$tries=1`). **Do not** add to general worker. |
+| `automation-critical` / `automation-external` / `automation-policy` | automation | Rules / WP external nodes / CP policies |
+| `seo-audit` | SEO maintenance (low concurrency) | `AuditLinkStatusJob` |
+| `automation`, `seo`, `media_generation`, `default` | general | Automation nodes, Site Sync, SEO jobs, images, notifications |
+| `seo-content-run` | **dedicated** | `RunContentProjectArticleJob` (`$timeout=900`, `$tries=1`); never on the general worker |
 
-**Invariant:** Do not put `seo-audit` or `automation-policy` on the same worker that listens to `automation-external`.
+Do not put `seo-audit` or `automation-policy` on the worker that listens to `automation-external`.
 
-Scheduler cron: every minute `schedule:run` (see [AAPANEL_QUEUE_RUNTIME.md](AAPANEL_QUEUE_RUNTIME.md)).
-
-Production history: `retry_after` was **90** → effective **1200** (host-verified PASS).
-
-## 4. Content Project engine
-
-Prefer per-run checkbox or `CONTENT_PROJECT_PHP_ENGINE_PROJECT_IDS` before global `CONTENT_PROJECT_PHP_ENGINE=true`.
-
-```env
-CONTENT_PROJECT_ACTIVE_DISPATCH_TTL_MINUTES=45
-CONTENT_PROJECT_HEARTBEAT_STALE_MINUTES=20
-```
-
-Health (read-only):
-
-```text
-{PHP_BIN} artisan seo:content-project-run:status {runId}
-```
-
-Heartbeat stale = warning only (no auto-resume). Release stale dispatch when TTL expired **and** heartbeat dead.
-
-## 5. Post-deploy smoke (general)
-
-1. `schedule:list` matches canonical registrations (no duplicate publish/Site Sync schedules).  
-2. Shared worker listens shared queues only; dedicated CP worker listens `seo-content-run` only.  
-3. Operation Center system health green enough to work.  
-4. HTTP errors land in `web-app-*.log`, not Permission denied on `laravel.log`.  
-5. Site Sync / WP bridge: ping + one reconcile or status command as needed.  
-6. CP generation smoke: follow [AAPANEL_QUEUE_RUNTIME.md](AAPANEL_QUEUE_RUNTIME.md) §5 only (one item).
-
-## 6. Related documents
-
-- [AAPANEL_QUEUE_RUNTIME.md](AAPANEL_QUEUE_RUNTIME.md)
-- [SCHEDULER_AND_WORKERS.md](SCHEDULER_AND_WORKERS.md)
-- [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
-- [TESTING.md](TESTING.md)
-- [../modules/OPERATIONS_AND_OBSERVABILITY.md](../modules/OPERATIONS_AND_OBSERVABILITY.md)
-- [../contracts/QUEUE_SCHEDULER_AND_IDEMPOTENCY.md](../contracts/QUEUE_SCHEDULER_AND_IDEMPOTENCY.md)
-- [../audits/BACKEND_RUNTIME_PERFORMANCE_AUDIT.md](../audits/BACKEND_RUNTIME_PERFORMANCE_AUDIT.md)
+Related: [SCHEDULER_AND_WORKERS.md](SCHEDULER_AND_WORKERS.md), [TROUBLESHOOTING.md](TROUBLESHOOTING.md),
+[TESTING.md](TESTING.md), [../contracts/QUEUE_SCHEDULER_AND_IDEMPOTENCY.md](../contracts/QUEUE_SCHEDULER_AND_IDEMPOTENCY.md).
