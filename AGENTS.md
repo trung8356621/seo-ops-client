@@ -39,11 +39,10 @@ Editor widget locks: all registered Editor widgets locked except `seo`. See `add
 - Reusable dev tools: `scripts/dev/`; repeatable maintenance: `scripts/maintenance/`. Generated output goes to an ignored
   temp directory. Delete one-off probes before finishing.
 
-## Local development
+## Local development & VPS-first workflow
 
-- App: `http://seo-ops.test/` (Article Editor `http://seo-ops.test/seo/articles/{id}/edit?site_id={site_id}`).
-- Do not run `php artisan serve`, start another dev/Vite server, or change `APP_URL` / vhosts to make testing work.
-  Do not restart existing web server processes without approval.
-- Build frontend with the existing scripts when needed; do not claim browser verification from a build. Browser E2E
-  only when requested; the user does manual UI testing. If login is required and no session exists, report it — do not
-  change auth configuration or create accounts.
+- **VPS-first:** Read and edit code locally; audit runtime and accept UI directly on the VPS (`https://seo-ops.duckdns.org`) via SSH (`ssh seo-ops`).
+- **Deployment:** Prioritize `D:\work\seo-ops-sync` (read `D:\work\seo-ops-sync\README.md` first; never modify `seo-ops-sync` source) or follow `docs/operations/DEPLOYMENT.md` backup/rollback.
+- **No local env setup:** Do not run `php artisan serve`, `php -S`, start Docker Desktop, or create new local test/demo environments.
+- **Auth & smoke tests:** Use SSH and authenticated HTTP kernel smoke tests (`scripts/smoke_browser_check.php` pattern); never ask the owner to log in manually in a browser or create accounts/change passwords.
+- Build frontend with the existing scripts when needed; do not claim browser verification from a build.
