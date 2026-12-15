@@ -289,6 +289,62 @@ final class MainOwnerAndDomainAuthorizationTest extends TestCase
         $agentRes->assertStatus(403);
     }
 
+    public function test_legacy_admin_cannot_bypass_main_owner_and_owners_are_isolated_to_own_domains(): void
+    {
+        $mainOwner = new User([
+            'name' => 'Main Owner',
+            'email' => 'main2@example.com',
+            'password' => bcrypt('secret'),
+            'role' => User::ROLE_OWNER,
+            'status' => User::STATUS_NORMAL,
+        ]);
+        $mainOwner->is_main_owner = true;
+        $mainOwner->save();
+
+        $ownerB = User::query()->create([
+            'name' => 'Owner B',
+            'email' => 'ownerb@example.com',
+            'password' => bcrypt('secret'),
+            'role' => User::ROLE_OWNER,
+            'status' => User::STATUS_NORMAL,
+        ]);
+
+        $legacyAdmin = User::query()->create([
+            'name' => 'Legacy Admin',
+            'email' => 'legacy-admin@example.com',
+            'password' => bcrypt('secret'),
+            'role' => User::ROLE_ADMIN,
+            'status' => User::STATUS_NORMAL,
+        ]);
+
+        $siteMain = Site::withoutEvents(fn () => Site::query()->create([
+            'user_id' => $mainOwner->id,
+            'domain' => 'main-site.example.com',
+            'status' => 'active',
+        ]));
+        $siteB = Site::withoutEvents(fn () => Site::query()->create([
+            'user_id' => $ownerB->id,
+            'domain' => 'owner-b-site.example.com',
+            'status' => 'active',
+        ]));
+
+        // Legacy admin cannot bypass Main Owner or AddonAuthorization.
+        $policy = new UserPolicy;
+        $this->assertFalse($policy->update($legacyAdmin, $mainOwner));
+        $this->assertFalse($policy->delete($legacyAdmin, $mainOwner));
+        $this->assertFalse(app(AddonAuthorization::class)->canAccessAddon($legacyAdmin, 'seo'));
+
+        // Owner B can access own domain, cannot access Main Owner's domain.
+        $siteAccess = app(\App\Core\Sites\SiteAccess::class);
+        $this->assertTrue($siteAccess->canAccessSite((int) $siteB->id, $ownerB));
+        $this->assertFalse($siteAccess->canAccessSite((int) $siteMain->id, $ownerB));
+        $this->assertSame([(int) $siteB->id], $siteAccess->accessibleSiteIds($ownerB));
+
+        // Legacy admin has no sites in SiteAccess.
+        $this->assertSame([], $siteAccess->accessibleSiteIds($legacyAdmin));
+        $this->assertFalse($siteAccess->canAccessSite((int) $siteMain->id, $legacyAdmin));
+    }
+
     private function createSchema(): void
     {
         $connection = (string) config('database.core_connection', 'sqlite');

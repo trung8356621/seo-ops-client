@@ -510,11 +510,11 @@ final class ExternalAgentManagerController
     }
 
     /**
-     * Owners are tenant (account) owners; only users.role = admin administers the whole installation.
+     * Root installation administration belongs to Main Owner, not legacy role=admin.
      */
     private function isSystemAdministrator(?User $user): bool
     {
-        return $user !== null && (string) $user->role === User::ROLE_ADMIN && ! $user->isSystemUser();
+        return $user !== null && $user->isMainOwner() && ! $user->isSystemUser();
     }
 
     private function safeRank(SeoRoleAssignment $roles, User $user): ?string

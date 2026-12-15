@@ -22,7 +22,9 @@ class SiteResource extends Resource
 
     public static function canAccess(): bool
     {
-        return auth()->user()?->role === \App\Models\User::ROLE_OWNER;
+        $user = auth()->user();
+
+        return $user instanceof \App\Models\User && $user->hasEffectiveOwnerPermissions();
     }
 
     protected static ?int $navigationSort = 1;

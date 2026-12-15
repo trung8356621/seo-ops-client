@@ -51,7 +51,7 @@ final class AddonAuthorization
             return false;
         }
 
-        if ($user->hasEffectiveOwnerPermissions() || (string) $user->role === User::ROLE_ADMIN) {
+        if ($user->hasEffectiveOwnerPermissions()) {
             return true;
         }
 
