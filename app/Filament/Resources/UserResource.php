@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\UserResource\Pages;
 use App\Models\User;
+use App\Services\Users\MemberGmailLinkingService;
 use App\Services\Users\UserHierarchyService;
 use Filament\Forms;
 use Filament\Forms\Components\Actions\Action as FormInputAction;
@@ -14,7 +15,9 @@ use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class UserResource extends Resource
 {
@@ -62,25 +65,50 @@ class UserResource extends Resource
                     ->schema([
                         Forms\Components\TextInput::make('name')
                             ->label(__('Display name'))
-                            ->helperText(__('Display name stored in users.name.'))
-                            ->required()
+                            ->helperText(fn ($livewire): string => $livewire instanceof Pages\CreateUser
+                                ? __('Leave blank to keep the display name from Google.')
+                                : __('Display name stored in users.name.'))
+                            ->required(fn ($livewire): bool => $livewire instanceof Pages\EditUser)
                             ->maxLength(255),
                         Forms\Components\TextInput::make('email')
                             ->label(__('Email'))
                             ->email()
                             ->required()
-                            ->unique(ignoreRecord: true)
+                            ->live(debounce: 400)
+                            ->datalist(fn ($livewire): array => $livewire instanceof Pages\CreateUser
+                                ? app(MemberGmailLinkingService::class)->unlinkedEmailsForSelect()
+                                : [])
+                            ->helperText(fn ($livewire): ?string => $livewire instanceof Pages\CreateUser
+                                ? __('Enter or select a Gmail that has already signed in with Google.')
+                                : null)
+                            ->afterStateUpdated(function (Set $set, Get $get, ?string $state, $livewire): void {
+                                if (! ($livewire instanceof Pages\CreateUser)) {
+                                    return;
+                                }
+
+                                $inspection = app(MemberGmailLinkingService::class)
+                                    ->inspect((string) $state, auth()->user());
+                                if ($inspection['user'] instanceof User && blank($get('name'))) {
+                                    $set('name', (string) $inspection['user']->name);
+                                }
+                            })
+                            ->rules(fn ($livewire, ?User $record): array => $livewire instanceof Pages\EditUser
+                                ? [Rule::unique(User::class, 'email')->ignore($record?->getKey())]
+                                : [])
                             ->maxLength(255),
+                        Forms\Components\Placeholder::make('email_lookup_status')
+                            ->label(__('Account status'))
+                            ->visible(fn (Get $get, $livewire): bool => $livewire instanceof Pages\CreateUser && filled($get('email')))
+                            ->content(fn (Get $get): HtmlString => app(MemberGmailLinkingService::class)
+                                ->formatStatusHtml((string) $get('email'), auth()->user()))
+                            ->columnSpanFull(),
                         Forms\Components\TextInput::make('password')
                             ->label(__('Password'))
-                            ->required(fn ($livewire): bool => $livewire instanceof Pages\CreateUser)
+                            ->visible(fn ($livewire): bool => $livewire instanceof Pages\EditUser)
+                            ->required(false)
                             ->maxLength(255)
-                            ->default(fn ($livewire): string => $livewire instanceof Pages\CreateUser
-                                ? self::generateRandomPassword()
-                                : '')
-                            ->helperText(fn ($livewire): ?string => $livewire instanceof Pages\EditUser
-                                ? __('Leave blank to keep the current password.')
-                                : __('Random password by default. Use reload to generate a new one.'))
+                            ->default('')
+                            ->helperText(__('Leave blank to keep the current password.'))
                             ->dehydrated(fn (?string $state): bool => filled($state))
                             ->suffixAction(
                                 FormInputAction::make('regenerate_password')
@@ -91,7 +119,9 @@ class UserResource extends Resource
                         Forms\Components\Select::make('role')
                             ->label(__('Rule'))
                             ->options(self::roleOptionsForActor())
-                            ->required()
+                            ->default(User::ROLE_STAFF)
+                            ->visible(fn ($livewire): bool => $livewire instanceof Pages\EditUser)
+                            ->required(fn ($livewire): bool => $livewire instanceof Pages\EditUser)
                             ->live()
                             ->native(false)
                             ->afterStateUpdated(function (Set $set, ?string $state): void {
@@ -107,7 +137,9 @@ class UserResource extends Resource
                                 'block' => __('Blocked'),
                                 'pending' => __('Pending approval'),
                             ])
-                            ->required()
+                            ->default(User::STATUS_NORMAL)
+                            ->visible(fn ($livewire): bool => $livewire instanceof Pages\EditUser)
+                            ->required(fn ($livewire): bool => $livewire instanceof Pages\EditUser)
                             ->native(false),
                     ])
                     ->columns(2),
@@ -135,7 +167,7 @@ class UserResource extends Resource
                             ->helperText(__('Staff belongs to this Owner (parent_id). There is no intermediate Manager level.')),
                     ])
                     ->columns(2)
-                    ->visible(fn (Get $get): bool => (string) $get('role') === User::ROLE_STAFF),
+                    ->visible(fn (Get $get, $livewire): bool => $livewire instanceof Pages\EditUser && (string) $get('role') === User::ROLE_STAFF),
             ]);
 
         return $form

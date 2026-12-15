@@ -738,5 +738,16 @@
     "Calling AI…": "Calling AI…",
     "Delete this test run? This action cannot be undone.": "Delete this test run? This action cannot be undone.",
     ":label has :count articles remaining": ":label has :count articles remaining",
-    "Last execution: :time": "Last execution: :time"
+    "Last execution: :time": "Last execution: :time",
+    "Leave blank to keep the display name from Google.": "Leave blank to keep the display name from Google.",
+    "Enter or select a Gmail that has already signed in with Google.": "Enter or select a Gmail that has already signed in with Google.",
+    "Account status": "Account status",
+    "Account not found. The user needs to sign in with Google first.": "Account not found. The user needs to sign in with Google first.",
+    "This account has a special role (:role) and cannot be downgraded.": "This account has a special role (:role) and cannot be downgraded.",
+    "This Gmail belongs to an Owner. Owner permissions will be preserved.": "This Gmail belongs to an Owner. Owner permissions will be preserved.",
+    "This user is blocked and cannot be auto-activated.": "This user is blocked and cannot be auto-activated.",
+    "This account is already a Member.": "This account is already a Member.",
+    "Account found (:name), not yet a Member. Ready to link as Staff.": "Account found (:name), not yet a Member. Ready to link as Staff.",
+    "Only an Owner can link a Member.": "Only an Owner can link a Member.",
+    "Member linked successfully": "Member linked successfully"
 }

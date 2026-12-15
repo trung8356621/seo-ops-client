@@ -738,5 +738,16 @@
     "Calling AI…": "Đang gọi AI…",
     "Delete this test run? This action cannot be undone.": "Xóa lần chạy thử này? Không thể hoàn tác hành động này.",
     ":label has :count articles remaining": ":label còn lại các bài viết về :count",
-    "Last execution: :time": "Lần thực thi cuối cùng: :time"
+    "Last execution: :time": "Lần thực thi cuối cùng: :time",
+    "Leave blank to keep the display name from Google.": "Để trống để giữ tên hiển thị từ Google.",
+    "Enter or select a Gmail that has already signed in with Google.": "Nhập hoặc chọn Gmail đã đăng nhập Google trước đó.",
+    "Account status": "Trạng thái tài khoản",
+    "Account not found. The user needs to sign in with Google first.": "Không tìm thấy tài khoản. Người dùng cần đăng nhập Google trước.",
+    "This account has a special role (:role) and cannot be downgraded.": "Tài khoản đang có quyền đặc biệt (:role), không tự ý hạ quyền.",
+    "This Gmail belongs to an Owner. Owner permissions will be preserved.": "Gmail thuộc Owner. Giữ nguyên quyền Owner.",
+    "This user is blocked and cannot be auto-activated.": "Tài khoản đang bị khóa. Không tự kích hoạt.",
+    "This account is already a Member.": "Tài khoản đã là Thành viên.",
+    "Account found (:name), not yet a Member. Ready to link as Staff.": "Đã có tài khoản (:name), chưa có Thành viên. Sẵn sàng liên kết làm Staff.",
+    "Only an Owner can link a Member.": "Chỉ Owner mới có quyền liên kết Thành viên.",
+    "Member linked successfully": "Đã liên kết Thành viên thành công"
 }
