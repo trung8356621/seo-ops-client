@@ -35,7 +35,7 @@ Route::middleware([SystemApiTokenAuth::class])->group(function (): void {
         ->name('system.v1.workflow-runs.resume');
 });
 
-Route::middleware(['web', 'auth'])->group(function (): void {
+Route::middleware(['web', 'auth', \App\Http\Middleware\EnsureActiveMemberAccess::class])->group(function (): void {
     Route::post('/agent/conversations', [AgentConversationController::class, 'storeConversation'])
         ->name('system.v1.agent.conversations.store');
     Route::post('/agent/conversations/{id}/messages', [AgentConversationController::class, 'storeMessage'])

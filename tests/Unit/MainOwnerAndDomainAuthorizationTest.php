@@ -248,6 +248,47 @@ final class MainOwnerAndDomainAuthorizationTest extends TestCase
         $this->assertFalse($linked->isPendingAccess());
     }
 
+    public function test_api_user_returns_minimal_pending_identity_and_business_routes_enforce_active_member(): void
+    {
+        $pending = app(GoogleLoginUserService::class)->provision('api-pending@gmail.com', 'API Pending');
+        $baseUrl = rtrim((string) config('app.url', 'https://localhost'), '/');
+
+        $res = $this->withoutMiddleware(\App\Http\Middleware\EnsureApplicationInstalled::class)
+            ->withServerVariables(['HTTPS' => 'on'])
+            ->actingAs($pending, 'sanctum')
+            ->getJson($baseUrl.'/api/user');
+        $res->assertOk();
+        $res->assertJson([
+            'id' => $pending->id,
+            'email' => 'api-pending@gmail.com',
+            'status' => User::STATUS_PENDING,
+            'is_pending' => true,
+        ]);
+        $res->assertJsonMissingPath('role');
+        $res->assertJsonMissingPath('parent_id');
+
+        // Agent & Content Projects routes require EnsureActiveMemberAccess.
+        $systemRoutes = (string) file_get_contents(base_path('routes/system.php'));
+        $this->assertStringContainsString('EnsureActiveMemberAccess', $systemRoutes);
+
+        $cpRoutes = (string) file_get_contents(base_path('addons/content-projects/routes/api-v1.php'));
+        $this->assertStringContainsString('EnsureActiveMemberAccess', $cpRoutes);
+
+        // Pending user calling /api/v1/content-projects is blocked with 403.
+        $cpRes = $this->withoutMiddleware(\App\Http\Middleware\EnsureApplicationInstalled::class)
+            ->withServerVariables(['HTTPS' => 'on'])
+            ->actingAs($pending, 'sanctum')
+            ->getJson($baseUrl.'/api/v1/content-projects');
+        $cpRes->assertStatus(403);
+
+        // Pending user calling /api/system/v1/agent/conversations is blocked with 403.
+        $agentRes = $this->withoutMiddleware(\App\Http\Middleware\EnsureApplicationInstalled::class)
+            ->withServerVariables(['HTTPS' => 'on'])
+            ->actingAs($pending)
+            ->postJson($baseUrl.'/api/system/v1/agent/conversations', []);
+        $agentRes->assertStatus(403);
+    }
+
     private function createSchema(): void
     {
         $connection = (string) config('database.core_connection', 'sqlite');
@@ -274,6 +315,9 @@ final class MainOwnerAndDomainAuthorizationTest extends TestCase
             $table->softDeletes();
             $table->timestamps();
         });
+        \Illuminate\Support\Facades\DB::connection($connection)->statement(
+            'CREATE UNIQUE INDEX IF NOT EXISTS users_single_main_owner_idx ON users (is_main_owner) WHERE is_main_owner = true'
+        );
 
         Schema::connection($connection)->create('user_meta', function (Blueprint $table): void {
             $table->id();
