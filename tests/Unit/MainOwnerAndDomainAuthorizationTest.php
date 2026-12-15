@@ -345,6 +345,83 @@ final class MainOwnerAndDomainAuthorizationTest extends TestCase
         $this->assertFalse($siteAccess->canAccessSite((int) $siteMain->id, $legacyAdmin));
     }
 
+    public function test_owners_for_select_and_converting_unassigned_owner_to_staff_under_main_owner(): void
+    {
+        $mainOwner = new User([
+            'name' => 'Main Owner',
+            'email' => 'main3@example.com',
+            'password' => bcrypt('secret'),
+            'role' => User::ROLE_OWNER,
+            'status' => User::STATUS_NORMAL,
+        ]);
+        $mainOwner->is_main_owner = true;
+        $mainOwner->save();
+
+        $ownerWithSite = User::query()->create([
+            'name' => 'Owner 12',
+            'email' => 'owner12@example.com',
+            'password' => bcrypt('secret'),
+            'role' => User::ROLE_OWNER,
+            'status' => User::STATUS_NORMAL,
+        ]);
+        Site::withoutEvents(fn () => Site::query()->create([
+            'user_id' => $ownerWithSite->id,
+            'domain' => 'site12.example.com',
+            'status' => 'active',
+        ]));
+
+        $unassignedOwner = User::query()->create([
+            'name' => 'Owner 11',
+            'email' => 'owner11@example.com',
+            'password' => bcrypt('secret'),
+            'role' => User::ROLE_OWNER,
+            'status' => User::STATUS_NORMAL,
+        ]);
+
+        $hierarchy = app(UserHierarchyService::class);
+
+        // Main Owner sees Main Owner + Owner 12, excludes 0-domain Owner 11.
+        $mainOptions = $hierarchy->ownersForSelect($mainOwner)->pluck('id')->all();
+        $this->assertSame([(int) $mainOwner->id, (int) $ownerWithSite->id], $mainOptions);
+
+        // Normal Owner 12 sees only self.
+        $owner12Options = $hierarchy->ownersForSelect($ownerWithSite)->pluck('id')->all();
+        $this->assertSame([(int) $ownerWithSite->id], $owner12Options);
+
+        // Converting Owner 11 -> Staff without parent_id fails required validation.
+        try {
+            $hierarchy->normalizeFormData(['role' => User::ROLE_STAFF, 'parent_id' => null], $unassignedOwner, $mainOwner);
+            $this->fail('Expected ValidationException when parent_id is missing.');
+        } catch (ValidationException) {
+            $this->assertTrue(true);
+        }
+
+        // Converting Owner 11 -> Staff under 0-domain Owner fails validation.
+        try {
+            $hierarchy->normalizeFormData(['role' => User::ROLE_STAFF, 'parent_id' => $unassignedOwner->id], $unassignedOwner, $mainOwner);
+            $this->fail('Expected ValidationException when selecting 0-domain Owner.');
+        } catch (ValidationException) {
+            $this->assertTrue(true);
+        }
+
+        // Converting Owner 11 -> Staff under Main Owner succeeds.
+        $normalized = $hierarchy->normalizeFormData(
+            ['role' => User::ROLE_STAFF, 'parent_id' => $mainOwner->id],
+            $unassignedOwner,
+            $mainOwner,
+        );
+        $this->assertSame(User::ROLE_STAFF, $normalized['role']);
+        $this->assertSame((int) $mainOwner->id, (int) $normalized['parent_id']);
+
+        // Main Owner can also assign Staff to Owner 12.
+        $assignedTo12 = $hierarchy->normalizeFormData(
+            ['role' => User::ROLE_STAFF, 'parent_id' => $ownerWithSite->id],
+            $unassignedOwner,
+            $mainOwner,
+        );
+        $this->assertSame((int) $ownerWithSite->id, (int) $assignedTo12['parent_id']);
+    }
+
     private function createSchema(): void
     {
         $connection = (string) config('database.core_connection', 'sqlite');

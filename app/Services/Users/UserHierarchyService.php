@@ -49,24 +49,34 @@ final class UserHierarchyService
             ]);
         }
 
-        // Owner actor chỉ được gán Staff vào team của mình.
+        // Normal Owner actor may only assign Staff to their own team.
+        // Main Owner may assign Staff to any valid effective Owner in scope.
         if (
             $actor instanceof User
-            && (string) $actor->role === User::ROLE_OWNER
+            && $actor->isOwner()
+            && ! $actor->isMainOwner()
             && $role === User::ROLE_STAFF
         ) {
             $parentId = (int) $actor->id;
         }
 
-        if ($role === User::ROLE_STAFF && $parentId !== null && $parentId > 0) {
-            $this->assertIsOwner($parentId);
+        if ($role === User::ROLE_STAFF) {
+            if ($actor instanceof User && $actor->isOwner() && ($parentId === null || $parentId <= 0)) {
+                throw ValidationException::withMessages([
+                    'parent_id' => 'Vui lòng chọn Chủ tài khoản (Owner) cho Staff.',
+                ]);
+            }
+
+            if ($parentId !== null && $parentId > 0) {
+                $this->assertIsOwner($parentId);
+            }
         }
 
         if ($existing instanceof User) {
             $this->assertSafeRoleChange($existing, $role);
         }
 
-        if ($actor instanceof User && (string) $actor->role === User::ROLE_OWNER) {
+        if ($actor instanceof User && $actor->isOwner() && ! $actor->isMainOwner()) {
             if ($parentId !== null && $parentId !== (int) $actor->id) {
                 throw ValidationException::withMessages([
                     'parent_id' => 'Owner chỉ được quản lý team của chính mình.',
@@ -126,9 +136,9 @@ final class UserHierarchyService
     private function assertIsOwner(int $ownerId): void
     {
         $owner = User::query()->find($ownerId);
-        if (! $owner instanceof User || (string) $owner->role !== User::ROLE_OWNER) {
+        if (! $owner instanceof User || ! $owner->hasEffectiveOwnerPermissions()) {
             throw ValidationException::withMessages([
-                'parent_id' => 'Owner được chọn không hợp lệ.',
+                'parent_id' => 'Owner được chọn không hợp lệ hoặc chưa được phân công domain.',
             ]);
         }
     }
@@ -160,18 +170,31 @@ final class UserHierarchyService
     }
 
     /**
+     * Valid parent Owners for Staff assignment.
+     * - Main Owner sees all effective Owners (Main Owner + domain-assigned Owners).
+     * - Normal effective Owner sees only themselves.
+     * - Owners without any assigned domain (effective Staff) are excluded.
+     *
      * @return \Illuminate\Support\Collection<int, User>
      */
     public function ownersForSelect(?User $actor = null)
     {
         $actor ??= auth()->user();
-        $query = User::query()->where('role', User::ROLE_OWNER)->orderBy('name');
+        $query = User::query()
+            ->where('role', User::ROLE_OWNER)
+            ->where(function ($q): void {
+                $q->where('status', '!=', User::STATUS_BLOCK)->orWhereNull('status');
+            })
+            ->orderByDesc('is_main_owner')
+            ->orderBy('name');
 
-        if ($actor instanceof User && (string) $actor->role === User::ROLE_OWNER) {
+        if ($actor instanceof User && $actor->isOwner() && ! $actor->isMainOwner()) {
             $query->whereKey($actor->id);
         }
 
-        return $query->get(['id', 'name', 'email']);
+        return $query->get(['id', 'name', 'email', 'role', 'status', 'is_main_owner'])
+            ->filter(static fn (User $u): bool => $u->hasEffectiveOwnerPermissions())
+            ->values();
     }
 
     /**

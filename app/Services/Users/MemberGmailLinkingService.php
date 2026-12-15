@@ -214,10 +214,24 @@ final class MemberGmailLinkingService
             $requestedRole = User::ROLE_STAFF;
         }
 
+        $targetParentId = null;
+        if ($requestedRole === User::ROLE_STAFF) {
+            $requestedParentId = isset($attributes['parent_id']) && $attributes['parent_id'] !== ''
+                ? (int) $attributes['parent_id']
+                : (int) $actor->id;
+
+            $normalized = app(UserHierarchyService::class)->normalizeFormData(
+                ['role' => User::ROLE_STAFF, 'parent_id' => $requestedParentId],
+                $inspection['user'],
+                $actor,
+            );
+            $targetParentId = (int) $normalized['parent_id'];
+        }
+
         $user = $inspection['user'];
         $user->role = $requestedRole;
         $user->is_main_owner = false;
-        $user->parent_id = $requestedRole === User::ROLE_OWNER ? null : (int) $actor->id;
+        $user->parent_id = $targetParentId;
         $user->manager_id = null;
 
         if ((string) $user->status === User::STATUS_PENDING) {

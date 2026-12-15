@@ -157,9 +157,11 @@ class UserResource extends Resource
                         Forms\Components\Select::make('parent_id')
                             ->label(__('Account owner (Owner)'))
                             ->options(fn (): array => $hierarchy->ownersForSelect()
-                                ->mapWithKeys(fn (User $u): array => [$u->id => $u->display_name.' ('.$u->email.')'])
+                                ->mapWithKeys(fn (User $u): array => [
+                                    $u->id => ($u->isMainOwner() ? '[Main Owner] ' : '').$u->display_name.' ('.$u->email.')',
+                                ])
                                 ->all())
-                            ->default(fn (): ?int => (string) (auth()->user()?->role ?? '') === User::ROLE_OWNER
+                            ->default(fn (): ?int => (auth()->user() instanceof User && auth()->user()->isOwner())
                                 ? (int) auth()->id()
                                 : null)
                             ->searchable()
@@ -169,12 +171,12 @@ class UserResource extends Resource
                             ->visible(fn (Get $get): bool => (string) $get('role') === User::ROLE_STAFF)
                             ->required(fn (Get $get): bool => (string) $get('role') === User::ROLE_STAFF
                                 && (string) (auth()->user()?->role ?? '') === User::ROLE_OWNER)
-                            ->disabled(fn (): bool => (string) (auth()->user()?->role ?? '') === User::ROLE_OWNER)
+                            ->disabled(fn (): bool => ! (auth()->user() instanceof User && auth()->user()->isMainOwner()))
                             ->dehydrated()
                             ->helperText(__('Staff belongs to this Owner (parent_id). There is no intermediate Manager level.')),
                     ])
                     ->columns(2)
-                    ->visible(fn (Get $get, $livewire): bool => $livewire instanceof Pages\EditUser && (string) $get('role') === User::ROLE_STAFF),
+                    ->visible(fn (Get $get): bool => (string) $get('role') === User::ROLE_STAFF),
             ]);
 
         return $form

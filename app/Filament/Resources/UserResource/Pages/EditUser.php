@@ -46,16 +46,7 @@ class EditUser extends EditRecord
         $record = $this->getRecord();
         $hierarchy = app(UserHierarchyService::class);
 
-        $newRole = (string) ($data['role'] ?? $record->role);
         $data = $hierarchy->normalizeFormData($data, $record);
-
-        if (
-            (string) (auth()->user()?->role ?? '') === User::ROLE_OWNER
-            && $newRole === User::ROLE_STAFF
-        ) {
-            $data['parent_id'] = auth()->id();
-            $data['manager_id'] = null;
-        }
 
         if (blank($data['password'] ?? null)) {
             unset($data['password']);
