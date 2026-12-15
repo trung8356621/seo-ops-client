@@ -115,6 +115,15 @@ final class MemberGmailLinkingService
         }
 
         $role = (string) ($user->role ?? '');
+        if ($user->isMainOwner()) {
+            return [
+                'status' => self::STATUS_IS_OWNER,
+                'can_link' => false,
+                'user' => $user,
+                'message' => __('This Gmail belongs to the Main Owner. Main Owner permissions will be preserved.'),
+            ];
+        }
+
         if ($role === User::ROLE_OWNER) {
             return [
                 'status' => self::STATUS_IS_OWNER,
@@ -178,15 +187,16 @@ final class MemberGmailLinkingService
     }
 
     /**
-     * Link an existing Google-registered User to the acting Owner as Staff.
+     * Link an existing Google-registered User to the acting Owner as Staff (default) or Owner.
+     * Never creates or modifies Main Owner.
      *
      * @param  array<string, mixed>  $attributes
      */
     public function linkExistingUser(string $email, ?User $actor, array $attributes = []): User
     {
-        if (! $actor instanceof User || (string) $actor->role !== User::ROLE_OWNER) {
+        if (! $actor instanceof User || ! $actor->hasEffectiveOwnerPermissions()) {
             throw ValidationException::withMessages([
-                'email' => __('Only an Owner can link a Member.'),
+                'email' => __('Only an Owner with active permissions can link a Member.'),
             ]);
         }
 
@@ -199,10 +209,20 @@ final class MemberGmailLinkingService
             ]);
         }
 
+        $requestedRole = (string) ($attributes['role'] ?? User::ROLE_STAFF);
+        if (! in_array($requestedRole, [User::ROLE_STAFF, User::ROLE_OWNER], true)) {
+            $requestedRole = User::ROLE_STAFF;
+        }
+
         $user = $inspection['user'];
-        $user->role = User::ROLE_STAFF;
-        $user->parent_id = (int) $actor->id;
+        $user->role = $requestedRole;
+        $user->is_main_owner = false;
+        $user->parent_id = $requestedRole === User::ROLE_OWNER ? null : (int) $actor->id;
         $user->manager_id = null;
+
+        if ((string) $user->status === User::STATUS_PENDING) {
+            $user->status = User::STATUS_NORMAL;
+        }
 
         if (isset($attributes['name'])) {
             $name = trim((string) $attributes['name']);
@@ -211,7 +231,7 @@ final class MemberGmailLinkingService
             }
         }
 
-        // Preserve existing status (never auto-activate blocked users) and existing password/google_id/avatar.
+        // Preserve blocked guard and existing password/google_id/avatar.
         $user->save();
 
         return $user->fresh() ?? $user;

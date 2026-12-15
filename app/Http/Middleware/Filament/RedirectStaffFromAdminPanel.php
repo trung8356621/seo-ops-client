@@ -25,7 +25,11 @@ final class RedirectStaffFromAdminPanel
             return $next($request);
         }
 
-        if ($user->isOwner() || (string) $user->role === User::ROLE_ADMIN) {
+        if ($user->isPendingAccess()) {
+            return redirect()->route('account.pending');
+        }
+
+        if ($user->hasEffectiveOwnerPermissions() || (string) $user->role === User::ROLE_ADMIN) {
             return $next($request);
         }
 

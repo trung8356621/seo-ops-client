@@ -49,7 +49,9 @@ class UserResource extends Resource
 
     public static function canAccess(): bool
     {
-        return (string) (auth()->user()?->role ?? '') === User::ROLE_OWNER;
+        $user = auth()->user();
+
+        return $user instanceof User && $user->hasEffectiveOwnerPermissions();
     }
 
     public static function form(Form $form): Form
@@ -118,10 +120,13 @@ class UserResource extends Resource
                             ),
                         Forms\Components\Select::make('role')
                             ->label(__('Rule'))
-                            ->options(self::roleOptionsForActor())
+                            ->options(fn ($livewire): array => $livewire instanceof Pages\CreateUser
+                                ? self::roleOptionsForCreate()
+                                : self::roleOptionsForActor())
                             ->default(User::ROLE_STAFF)
-                            ->visible(fn ($livewire): bool => $livewire instanceof Pages\EditUser)
-                            ->required(fn ($livewire): bool => $livewire instanceof Pages\EditUser)
+                            ->disabled(fn (?User $record, $livewire): bool => $livewire instanceof Pages\EditUser && (bool) ($record?->isMainOwner()))
+                            ->dehydrated(fn (?User $record, $livewire): bool => ! ($livewire instanceof Pages\EditUser && (bool) ($record?->isMainOwner())))
+                            ->required()
                             ->live()
                             ->native(false)
                             ->afterStateUpdated(function (Set $set, ?string $state): void {
@@ -139,6 +144,8 @@ class UserResource extends Resource
                             ])
                             ->default(User::STATUS_NORMAL)
                             ->visible(fn ($livewire): bool => $livewire instanceof Pages\EditUser)
+                            ->disabled(fn (?User $record): bool => (bool) ($record?->isMainOwner()))
+                            ->dehydrated(fn (?User $record): bool => ! (bool) ($record?->isMainOwner()))
                             ->required(fn ($livewire): bool => $livewire instanceof Pages\EditUser)
                             ->native(false),
                     ])
@@ -211,17 +218,19 @@ class UserResource extends Resource
                 Tables\Columns\TextColumn::make('role')
                     ->label(__('Rule'))
                     ->badge()
-                    ->color(fn (string $state): string => match ($state) {
-                        'admin' => 'danger',
-                        'owner' => 'success',
-                        'staff' => 'info',
+                    ->color(fn (string $state, User $record): string => match (true) {
+                        $record->isMainOwner() => 'warning',
+                        $state === 'admin' => 'danger',
+                        $state === 'owner' => 'success',
+                        $state === 'staff' => 'info',
                         default => 'gray',
                     })
-                    ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'owner' => 'Owner',
-                        'staff' => 'Staff',
-                        'admin' => 'Admin',
-                        'manager' => 'Staff (legacy manager)',
+                    ->formatStateUsing(fn (string $state, User $record): string => match (true) {
+                        $record->isMainOwner() => 'Main Owner',
+                        $state === 'owner' => 'Owner',
+                        $state === 'staff' => 'Staff',
+                        $state === 'admin' => 'Admin',
+                        $state === 'manager' => 'Staff (legacy manager)',
                         default => $state,
                     }),
 
@@ -265,6 +274,7 @@ class UserResource extends Resource
                 Tables\Actions\Action::make('customizeMember')
                     ->label(__('Customize'))
                     ->icon('heroicon-o-cog-6-tooth')
+                    ->visible(fn (User $record): bool => ! $record->isMainOwner() || (int) auth()->id() === (int) $record->id)
                     ->modalHeading(__('Customize member'))
                     ->modalSubmitActionLabel(__('Save'))
                     ->modalCancelActionLabel(__('Cancel'))
@@ -306,9 +316,10 @@ class UserResource extends Resource
                             ->success()
                             ->send();
                     }),
-                Tables\Actions\EditAction::make(),
+                Tables\Actions\EditAction::make()
+                    ->visible(fn (User $record): bool => ! $record->isMainOwner() || (int) auth()->id() === (int) $record->id),
                 Tables\Actions\DeleteAction::make()
-                    ->visible(fn (User $record): bool => ! $record->isSystemUser())
+                    ->visible(fn (User $record): bool => ! $record->isSystemUser() && ! $record->isMainOwner())
                     ->before(function (User $record): void {
                         app(UserHierarchyService::class)->assertCanDelete($record);
                     }),
@@ -334,7 +345,11 @@ class UserResource extends Resource
             });
         $actor = auth()->user();
 
-        if ($actor instanceof User && (string) $actor->role === User::ROLE_OWNER) {
+        if ($actor instanceof User && $actor->isMainOwner()) {
+            return $query;
+        }
+
+        if ($actor instanceof User && $actor->hasEffectiveOwnerPermissions()) {
             return $query->where(function (Builder $builder) use ($actor): void {
                 $builder->whereKey($actor->id)
                     ->orWhere('parent_id', $actor->id);
@@ -356,6 +371,17 @@ class UserResource extends Resource
     public static function generateRandomPassword(int $length = 16): string
     {
         return Str::password($length, letters: true, numbers: true, symbols: false);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function roleOptionsForCreate(): array
+    {
+        return [
+            User::ROLE_STAFF => __('Staff (Staff)'),
+            User::ROLE_OWNER => __('Account owner (Owner)'),
+        ];
     }
 
     /**

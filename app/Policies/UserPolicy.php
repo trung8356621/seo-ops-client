@@ -11,7 +11,7 @@ class UserPolicy
      */
     public function viewAny(User $user): bool
     {
-        return (string) $user->role === User::ROLE_OWNER;
+        return $user->hasEffectiveOwnerPermissions();
     }
 
     /**
@@ -27,7 +27,7 @@ class UserPolicy
      */
     public function create(User $user): bool
     {
-        return (string) $user->role === User::ROLE_OWNER;
+        return $user->hasEffectiveOwnerPermissions();
     }
 
     /**
@@ -35,6 +35,10 @@ class UserPolicy
      */
     public function update(User $user, User $model): bool
     {
+        if ($model->isMainOwner() && (int) $user->id !== (int) $model->id) {
+            return false;
+        }
+
         return $this->ownsOrSelf($user, $model);
     }
 
@@ -43,13 +47,19 @@ class UserPolicy
      */
     public function delete(User $user, User $model): bool
     {
-        if ($model->isSystemUser()) {
+        if ($model->isSystemUser() || $model->isMainOwner()) {
             return false;
         }
 
-        return (string) $user->role === User::ROLE_OWNER
-            && (int) $model->id !== (int) $user->id
-            && (int) $model->parent_id === (int) $user->id;
+        if (! $user->hasEffectiveOwnerPermissions() || (int) $model->id === (int) $user->id) {
+            return false;
+        }
+
+        if ($user->isMainOwner()) {
+            return true;
+        }
+
+        return (int) $model->parent_id === (int) $user->id;
     }
 
     /**
@@ -70,8 +80,12 @@ class UserPolicy
 
     private function ownsOrSelf(User $actor, User $model): bool
     {
-        if ((string) $actor->role !== User::ROLE_OWNER) {
+        if (! $actor->hasEffectiveOwnerPermissions()) {
             return false;
+        }
+
+        if ($actor->isMainOwner()) {
+            return true;
         }
 
         return (int) $model->id === (int) $actor->id

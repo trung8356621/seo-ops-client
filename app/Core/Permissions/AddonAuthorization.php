@@ -47,16 +47,16 @@ final class AddonAuthorization
      */
     public function canAccessAddon(User $user, string $addonSlug): bool
     {
-        if ((string) ($user->status ?? '') === User::STATUS_BLOCK) {
+        if ((string) ($user->status ?? '') === User::STATUS_BLOCK || $user->isPendingAccess()) {
             return false;
         }
 
-        if ($user->isOwner() || (string) $user->role === User::ROLE_ADMIN) {
+        if ($user->hasEffectiveOwnerPermissions() || (string) $user->role === User::ROLE_ADMIN) {
             return true;
         }
 
         $roles = $this->registry->rolesFor($addonSlug);
-        if ($roles === []) {
+        if ($roles === [] || ! $this->registry->permissionTablesReady()) {
             return false;
         }
 
@@ -66,16 +66,16 @@ final class AddonAuthorization
     }
 
     /**
-     * Staff must hold the Spatie role. Owner of account is treated as having full addon capability
+     * Staff must hold the Spatie role. Effective Owner of account is treated as having full addon capability
      * unless an explicit override role is requested for rank simulation (caller decides).
      */
     public function hasAddonRole(User $user, string $namespacedRole, bool $ownerBypass = true): bool
     {
-        if ((string) ($user->status ?? '') === User::STATUS_BLOCK) {
+        if ((string) ($user->status ?? '') === User::STATUS_BLOCK || $user->isPendingAccess()) {
             return false;
         }
 
-        if ($ownerBypass && $user->isOwner()) {
+        if ($ownerBypass && $user->hasEffectiveOwnerPermissions()) {
             return true;
         }
 
@@ -93,11 +93,11 @@ final class AddonAuthorization
      */
     public function hasAnyAddonRole(User $user, array $namespacedRoles, bool $ownerBypass = true): bool
     {
-        if ((string) ($user->status ?? '') === User::STATUS_BLOCK) {
+        if ((string) ($user->status ?? '') === User::STATUS_BLOCK || $user->isPendingAccess()) {
             return false;
         }
 
-        if ($ownerBypass && $user->isOwner()) {
+        if ($ownerBypass && $user->hasEffectiveOwnerPermissions()) {
             return true;
         }
 

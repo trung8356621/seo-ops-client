@@ -749,5 +749,12 @@
     "This account is already a Member.": "Tài khoản đã là Thành viên.",
     "Account found (:name), not yet a Member. Ready to link as Staff.": "Đã có tài khoản (:name), chưa có Thành viên. Sẵn sàng liên kết làm Staff.",
     "Only an Owner can link a Member.": "Chỉ Owner mới có quyền liên kết Thành viên.",
-    "Member linked successfully": "Đã liên kết Thành viên thành công"
+    "Member linked successfully": "Đã liên kết Thành viên thành công",
+    "Account Pending Approval": "Tài khoản đang chờ cấp quyền",
+    "Account registered. Please wait for Owner to grant access.": "Tài khoản đã được đăng ký. Vui lòng chờ Owner cấp quyền truy cập.",
+    "Your Google account has been authenticated, but an Owner must link your account to a Member profile before you can access the workspace.": "Tài khoản Google của bạn đã được xác thực, nhưng Owner cần liên kết tài khoản vào hồ sơ Thành viên trước khi bạn có thể truy cập hệ thống.",
+    "Log Out": "Đăng xuất",
+    "This account has been blocked.": "Tài khoản này đã bị khóa.",
+    "This Gmail belongs to the Main Owner. Main Owner permissions will be preserved.": "Gmail thuộc Main Owner. Giữ nguyên quyền Main Owner.",
+    "Only an Owner with active permissions can link a Member.": "Chỉ Owner đang có quyền quản trị mới có thể liên kết Thành viên."
 }

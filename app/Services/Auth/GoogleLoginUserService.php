@@ -56,7 +56,8 @@ final class GoogleLoginUserService
         $user->name = $googleName !== '' ? $googleName : $email;
         $user->password = Hash::make(Str::random(16));
         $user->role = User::ROLE_STAFF;
-        $user->status = User::STATUS_NORMAL;
+        $user->status = User::STATUS_PENDING;
+        $user->is_main_owner = false;
         $user->parent_id = null;
         $this->syncProviderFields($user, $googleId, $avatar);
         $user->save();

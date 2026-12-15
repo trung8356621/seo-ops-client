@@ -749,5 +749,12 @@
     "This account is already a Member.": "This account is already a Member.",
     "Account found (:name), not yet a Member. Ready to link as Staff.": "Account found (:name), not yet a Member. Ready to link as Staff.",
     "Only an Owner can link a Member.": "Only an Owner can link a Member.",
-    "Member linked successfully": "Member linked successfully"
+    "Member linked successfully": "Member linked successfully",
+    "Account Pending Approval": "Account Pending Approval",
+    "Account registered. Please wait for Owner to grant access.": "Account registered. Please wait for Owner to grant access.",
+    "Your Google account has been authenticated, but an Owner must link your account to a Member profile before you can access the workspace.": "Your Google account has been authenticated, but an Owner must link your account to a Member profile before you can access the workspace.",
+    "Log Out": "Log Out",
+    "This account has been blocked.": "This account has been blocked.",
+    "This Gmail belongs to the Main Owner. Main Owner permissions will be preserved.": "This Gmail belongs to the Main Owner. Main Owner permissions will be preserved.",
+    "Only an Owner with active permissions can link a Member.": "Only an Owner with active permissions can link a Member."
 }

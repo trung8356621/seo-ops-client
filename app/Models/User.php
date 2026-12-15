@@ -78,15 +78,66 @@ class User extends Authenticatable implements FilamentUser
 
     protected static function booted(): void
     {
+        static::updating(function (User $user): void {
+            $wasMainOwner = (bool) ($user->getOriginal('is_main_owner') ?? false);
+            $isMainOwner = (bool) ($user->is_main_owner ?? false);
+
+            if ($wasMainOwner) {
+                if (! $isMainOwner) {
+                    throw new \RuntimeException('Main Owner ownership cannot be revoked via standard update.');
+                }
+
+                if ((string) ($user->role ?? '') !== self::ROLE_OWNER) {
+                    throw new \RuntimeException('Main Owner cannot be downgraded.');
+                }
+
+                if ((string) ($user->status ?? '') === self::STATUS_BLOCK) {
+                    throw new \RuntimeException('Main Owner cannot be blocked.');
+                }
+            }
+
+            if ($isMainOwner && (! $wasMainOwner || $user->isDirty('is_main_owner'))) {
+                if ((string) ($user->role ?? '') !== self::ROLE_OWNER) {
+                    throw new \RuntimeException('Main Owner must have owner role.');
+                }
+
+                $otherMainExists = self::query()
+                    ->where('is_main_owner', true)
+                    ->whereKeyNot((int) ($user->getKey() ?? 0))
+                    ->exists();
+                if ($otherMainExists) {
+                    throw new \RuntimeException('A Main Owner already exists in this ownership scope.');
+                }
+            }
+        });
+
+        static::creating(function (User $user): void {
+            if ((bool) ($user->is_main_owner ?? false)) {
+                if ((string) ($user->role ?? '') !== self::ROLE_OWNER) {
+                    throw new \RuntimeException('Main Owner must have owner role.');
+                }
+
+                if (self::query()->where('is_main_owner', true)->exists()) {
+                    throw new \RuntimeException('A Main Owner already exists in this ownership scope.');
+                }
+            }
+        });
+
         static::deleting(function (User $user): void {
             if ($user->isSystemUser()) {
                 throw new \RuntimeException('System user cannot be deleted.');
+            }
+            if ($user->isMainOwner()) {
+                throw new \RuntimeException('Main Owner cannot be deleted.');
             }
         });
 
         static::forceDeleting(function (User $user): void {
             if ($user->isSystemUser()) {
                 throw new \RuntimeException('System user cannot be deleted.');
+            }
+            if ($user->isMainOwner()) {
+                throw new \RuntimeException('Main Owner cannot be deleted.');
             }
         });
     }
@@ -115,22 +166,78 @@ class User extends Authenticatable implements FilamentUser
         return $this->role === self::ROLE_OWNER;
     }
 
+    public function isMainOwner(): bool
+    {
+        return $this->isOwner() && (bool) ($this->is_main_owner ?? false);
+    }
+
+    /**
+     * Self-registered Google user awaiting Owner linking (or explicit pending status).
+     */
+    public function isPendingAccess(): bool
+    {
+        if ((string) ($this->status ?? '') === self::STATUS_PENDING) {
+            return true;
+        }
+
+        if ((string) ($this->role ?? '') === self::ROLE_STAFF && (int) ($this->parent_id ?? 0) <= 0) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Main Owner always holds Owner permissions.
+     * Normal Owner holds effective Owner permissions only when assigned at least one domain (Site).
+     * Without any assigned domain, effective permissions fall back to Staff while keeping stored role='owner'.
+     */
+    public function hasEffectiveOwnerPermissions(): bool
+    {
+        if (! $this->isOwner()) {
+            return false;
+        }
+
+        if ((string) ($this->status ?? '') === self::STATUS_BLOCK || $this->isPendingAccess()) {
+            return false;
+        }
+
+        if ($this->isMainOwner()) {
+            return true;
+        }
+
+        if (! $this->exists) {
+            return true;
+        }
+
+        try {
+            $connection = $this->getConnectionName() ?: (string) config('database.core_connection', config('database.default'));
+            if (! \Illuminate\Support\Facades\Schema::connection($connection)->hasTable('sites')) {
+                return true;
+            }
+
+            return Site::query()->where('user_id', (int) $this->getKey())->exists();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     public function canAccessPanel(Panel $panel): bool
     {
         if ($this->isSystemUser()) {
             return false;
         }
 
-        if ((string) ($this->status ?? '') === self::STATUS_BLOCK) {
+        if ((string) ($this->status ?? '') === self::STATUS_BLOCK || $this->isPendingAccess()) {
             return false;
         }
 
         return match ($panel->getId()) {
-            'admin' => in_array((string) $this->role, [self::ROLE_OWNER, self::ROLE_ADMIN], true),
-            'tools' => (string) ($this->status ?? '') !== self::STATUS_BLOCK,
-            'seeding' => (string) ($this->status ?? '') !== self::STATUS_BLOCK,
+            'admin' => $this->hasEffectiveOwnerPermissions() || (string) $this->role === self::ROLE_ADMIN,
+            'tools' => true,
+            'seeding' => true,
             // Service activation and permissions are gated separately by SocialAutomationAccess.
-            'social-automation' => (string) ($this->status ?? '') !== self::STATUS_BLOCK,
+            'social-automation' => true,
             'seo', 'seo-main' => $this->canAccessSeoPanel(),
             default => false,
         };
@@ -138,20 +245,20 @@ class User extends Authenticatable implements FilamentUser
 
     /**
      * Whether this user may enter the SEO Filament panel.
-     * Owner: full account access (no addon role required).
-     * Staff: must belong to an owner (parent_id) and hold an SEO Spatie role.
+     * Effective Owner: full account access (no addon role required).
+     * Staff (or Owner with 0 domains): must belong to an owner (parent_id) and hold an SEO Spatie role.
      */
     public function canAccessSeoPanel(): bool
     {
-        if ((string) ($this->status ?? '') === self::STATUS_BLOCK) {
+        if ((string) ($this->status ?? '') === self::STATUS_BLOCK || $this->isPendingAccess()) {
             return false;
         }
 
-        if ((string) $this->role === self::ROLE_OWNER) {
+        if ($this->hasEffectiveOwnerPermissions()) {
             return true;
         }
 
-        if (! $this->isStaff() || (int) $this->parent_id <= 0) {
+        if ($this->isOwner() || ! $this->isStaff() || (int) $this->parent_id <= 0) {
             return false;
         }
 
@@ -167,6 +274,7 @@ class User extends Authenticatable implements FilamentUser
      */
     protected $casts = [
         'is_system' => 'boolean',
+        'is_main_owner' => 'boolean',
     ];
 
     /**

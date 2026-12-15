@@ -88,6 +88,12 @@ final class UserHierarchyService
             ]);
         }
 
+        if ($user->isMainOwner()) {
+            throw ValidationException::withMessages([
+                'role' => 'Không thể xóa Main Owner.',
+            ]);
+        }
+
         if ((string) $user->role === User::ROLE_OWNER) {
             $hasTeam = User::query()
                 ->where('parent_id', $user->id)
@@ -129,6 +135,12 @@ final class UserHierarchyService
 
     private function assertSafeRoleChange(User $existing, string $newRole): void
     {
+        if ($existing->isMainOwner() && $newRole !== User::ROLE_OWNER) {
+            throw ValidationException::withMessages([
+                'role' => 'Không thể hạ cấp Main Owner.',
+            ]);
+        }
+
         $oldRole = (string) $existing->role;
         if ($oldRole === $newRole) {
             return;

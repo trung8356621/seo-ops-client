@@ -17,12 +17,11 @@ final class PostLoginRedirector
             return route('login');
         }
 
-        if ($user->isStaff() || $user->isManager()) {
-            return url('/workspace');
+        if ($user->isPendingAccess()) {
+            return route('account.pending');
         }
 
-        // Owner / admin: Admin panel (existing Google / control-plane behavior).
-        if (in_array((string) $user->role, [User::ROLE_OWNER, User::ROLE_ADMIN], true)) {
+        if ($user->hasEffectiveOwnerPermissions() || (string) $user->role === User::ROLE_ADMIN) {
             return url('/admin');
         }
 

@@ -48,6 +48,18 @@ Route::get('/seo/{connection_hash}/login', static function (): \Illuminate\Http\
 })->where(['connection_hash' => '[a-zA-Z0-9]{32,64}']);
 
 Route::middleware(['web', 'auth'])->group(function (): void {
+    Route::get('/account/pending', static function (\Illuminate\Http\Request $request) {
+        /** @var \App\Models\User $user */
+        $user = $request->user();
+        if (! $user->isPendingAccess()) {
+            return redirect(app(\App\Services\Auth\PostLoginRedirector::class)->urlFor($user));
+        }
+
+        return view('auth.pending-access', ['user' => $user]);
+    })->name('account.pending');
+});
+
+Route::middleware(['web', 'auth', \App\Http\Middleware\EnsureActiveMemberAccess::class])->group(function (): void {
     Route::post('/performance/presence', \App\Http\Controllers\PerformancePresenceController::class)
         ->name('performance.presence');
 
