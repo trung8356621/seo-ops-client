@@ -470,4 +470,16 @@ return [
             'min_original_media' => 2,
         ],
     ],
+
+    /**
+     * Planning V2. Production default off. Null lets PlanningFeature enable local/testing.
+     * Set SEO_PLANNING_V2_ENABLED=true|false to override.
+     */
+    'planning_v2' => [
+        'enabled' => env('SEO_PLANNING_V2_ENABLED'),
+        'legacy_nav' => env('SEO_PLANNING_LEGACY_NAV'),
+        'hide_project_planner' => env('SEO_PLANNING_HIDE_PROJECT_PLANNER', true),
+        'hide_idea_manager' => env('SEO_PLANNING_HIDE_IDEA_MANAGER', true),
+        'hide_performance_hub' => env('SEO_PLANNING_HIDE_PERFORMANCE_HUB', true),
+    ],
 ];
