@@ -14,7 +14,7 @@ $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
 $siteId = (int) ($argv[1] ?? 4);
-$out = (string) ($argv[2] ?? 'D:/work/seo-ops-semantic/artifacts/local/site4_keywords.json');
+$out = (string) ($argv[2] ?? dirname(__DIR__, 3).DIRECTORY_SEPARATOR.'seo-ops-semantic'.DIRECTORY_SEPARATOR.'artifacts'.DIRECTORY_SEPARATOR.'local'.DIRECTORY_SEPARATOR.'site4_keywords.json');
 
 $svc = $app->make(TopicSiteKeywordService::class);
 $rows = $svc->loadTopicCandidateKeywords($siteId);
