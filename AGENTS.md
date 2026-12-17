@@ -42,7 +42,7 @@ Editor widget locks: all registered Editor widgets locked except `seo`. See `add
 ## Local development & VPS-first workflow
 
 - **VPS-first:** Read and edit code locally in this `client` checkout and sibling `../addons`; audit runtime and accept UI directly on the VPS (`https://seo-ops.duckdns.org`) via SSH (`ssh seo-ops`).
-- **Deployment:** Prioritize `D:\work\seo-ops-sync` (read `D:\work\seo-ops-sync\README.md` first; never modify `seo-ops-sync` source) or follow `docs/operations/DEPLOYMENT.md` backup/rollback.
+- **Deployment:** Prioritize `D:\Projects\seo-ops-sync` (read `D:\Projects\seo-ops-sync\README.md` first; never modify `seo-ops-sync` source) or follow `docs/operations/DEPLOYMENT.md` backup/rollback.
 - **No local env setup:** Do not run `php artisan serve`, `php -S`, start Docker Desktop, or create new local test/demo environments.
 - **Auth & smoke tests:** Use SSH and authenticated HTTP kernel smoke tests (`scripts/smoke_browser_check.php` pattern); never ask the owner to log in manually in a browser or create accounts/change passwords.
 - Build frontend with the existing scripts when needed; do not claim browser verification from a build.
