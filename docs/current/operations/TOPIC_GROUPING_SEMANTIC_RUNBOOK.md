@@ -126,7 +126,7 @@ php scripts/dev/topic-grouping-final-acceptance.php 4
 # Optional offline Apply proof — use TWO terminals
 
 # Terminal A (harness; waits for Enter before Apply if offline flag set, then again after Apply for restart)
-cd /d D:\work\omnichannel-client
+cd /d client
 set TOPIC_GROUPING_LIVE_ACCEPTANCE=1
 set TOPIC_GROUPING_ACCEPTANCE_EXPECT_SEMANTIC_OFFLINE=1
 php scripts/dev/topic-grouping-final-acceptance.php 4

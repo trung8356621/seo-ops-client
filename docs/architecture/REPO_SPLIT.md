@@ -38,7 +38,7 @@ No hard-coded business providers in `bootstrap/providers.php`.
 
 ```json
 "repositories": [
-  { "type": "path", "url": "../omnichannel-addons", "options": { "symlink": true } }
+  { "type": "path", "url": "../addons", "options": { "symlink": true } }
 ],
 "require": {
   "omnichannel/addons": "0.1.0"
@@ -50,7 +50,7 @@ No hard-coded business providers in `bootstrap/providers.php`.
 Filesystem discovery uses junction:
 
 ```text
-omnichannel-client/addons  →  ../omnichannel-addons
+omnichannel-client/addons  →  ../addons
 ```
 
 Env override: `OMNICHANNEL_ADDONS_PATH`.

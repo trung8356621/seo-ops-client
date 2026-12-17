@@ -272,7 +272,7 @@ PHP;
         $base = dirname(__DIR__, 3);
         $path = $base.'/addons/seo/routes/api-services.php';
         if (! is_file($path)) {
-            $path = dirname($base).'/omnichannel-addons/seo/routes/api-services.php';
+            $path = dirname($base).'/addons/seo/routes/api-services.php';
         }
 
         self::assertFileExists($path);

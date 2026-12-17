@@ -1,16 +1,16 @@
 # Build context is the workspace root; send only the two repositories.
 *
-!omnichannel-client
-!omnichannel-addons
+!client
+!addons
 **/.git
 **/node_modules
 **/.env
 **/.env.*
 !**/.env.example
-omnichannel-client/vendor
-omnichannel-client/addons
-omnichannel-client/storage/app/**
-omnichannel-client/storage/logs/**
-omnichannel-client/storage/framework/**
-omnichannel-client/tests/tmp/**
-omnichannel-client/docker/lab/env/*.env
+client/vendor
+client/addons
+client/storage/app/**
+client/storage/logs/**
+client/storage/framework/**
+client/tests/tmp/**
+client/docker/lab/env/*.env

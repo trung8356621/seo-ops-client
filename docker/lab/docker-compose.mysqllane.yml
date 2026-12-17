@@ -31,8 +31,8 @@ services:
       MYSQL_LANE_SEO_DB: lane_seo_test
     volumes:
       - ../..:/srv/seo-ops-lab
-      - ../../../omnichannel-addons:/srv/omnichannel-addons
-      - ../../../omnichannel-addons:/srv/seo-ops-lab/addons
+      - ../../../addons:/srv/omnichannel-addons
+      - ../../../addons:/srv/seo-ops-lab/addons
       - ${SOCIAL_AUTOMATION_ADDON_DIR:-../../../../work-app/new/seo-ops-addons-rpa}:/srv/omnichannel-addons/social-automation
       - ${SOCIAL_AUTOMATION_ADDON_DIR:-../../../../work-app/new/seo-ops-addons-rpa}:/srv/seo-ops-lab/addons/social-automation
       - lab_vendor:/srv/seo-ops-lab/vendor

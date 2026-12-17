@@ -57,7 +57,7 @@ final class CodeEditorViewerContractTest extends TestCase
     public function test_view_article_prompts_uses_shared_code_viewer_in_history_drawer(): void
     {
         $blade = (string) file_get_contents(
-            dirname(__DIR__, 3).'/omnichannel-addons/seo-content-ai-compat/resources/views/filament/resources/article-resource/pages/view-article-prompts.blade.php'
+            dirname(__DIR__, 3).'/addons/seo-content-ai-compat/resources/views/filament/resources/article-resource/pages/view-article-prompts.blade.php'
         );
 
         // Shared build-code-editor asset bundle reuse via @once

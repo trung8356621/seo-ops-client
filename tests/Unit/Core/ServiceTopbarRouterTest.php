@@ -153,7 +153,7 @@ final class ServiceTopbarRouterTest extends TestCase
 
     public function test_seeding_addon_does_not_own_global_router(): void
     {
-        $seedingPanel = dirname(base_path()).'/omnichannel-addons/seeding/src/Providers/SeedingPanelProvider.php';
+        $seedingPanel = dirname(base_path()).'/addons/seeding/src/Providers/SeedingPanelProvider.php';
         if (! is_file($seedingPanel)) {
             $seedingPanel = base_path('addons/seeding/src/Providers/SeedingPanelProvider.php');
         }
@@ -163,7 +163,7 @@ final class ServiceTopbarRouterTest extends TestCase
         self::assertStringNotContainsString('ServiceTopbarRouter', $source);
         self::assertStringNotContainsString('data-service-router', $source);
 
-        $workspace = dirname(base_path()).'/omnichannel-addons/seeding/resources/js/seeding/SeedingWorkspace.jsx';
+        $workspace = dirname(base_path()).'/addons/seeding/resources/js/seeding/SeedingWorkspace.jsx';
         if (! is_file($workspace)) {
             $workspace = base_path('addons/seeding/resources/js/seeding/SeedingWorkspace.jsx');
         }

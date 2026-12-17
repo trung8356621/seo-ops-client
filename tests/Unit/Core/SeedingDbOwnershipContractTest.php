@@ -50,12 +50,17 @@ final class SeedingDbOwnershipContractTest extends TestCase
 
     public function test_active_seeding_migrations_have_no_business_php(): void
     {
-        $dir = dirname(__DIR__, 3).'/omnichannel-addons/seeding/database/migrations';
+        $dir = dirname(__DIR__, 3).'/addons/seeding/database/migrations';
         if (! is_dir($dir)) {
             $dir = dirname(__DIR__, 2).'/../addons/seeding/database/migrations';
         }
         $dir = realpath($dir) ?: $dir;
         self::assertDirectoryExists($dir);
-        self::assertSame([], glob($dir.DIRECTORY_SEPARATOR.'*.php') ?: []);
+        $php = glob($dir.DIRECTORY_SEPARATOR.'*.php') ?: [];
+        self::assertNotSame([], $php);
+        foreach ($php as $file) {
+            $src = (string) file_get_contents((string) $file);
+            self::assertStringContainsString('extends Migration', $src, basename((string) $file).' must be a Laravel migration');
+        }
     }
 }

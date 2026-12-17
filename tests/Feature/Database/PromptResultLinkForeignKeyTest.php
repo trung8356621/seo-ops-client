@@ -144,7 +144,7 @@ final class PromptResultLinkForeignKeyTest extends TestCase
 
     private function addonsRoot(): string
     {
-        foreach ([base_path('addons'), dirname(base_path()).'/omnichannel-addons', dirname(base_path()).'/seo-ops-addons'] as $candidate) {
+        foreach ([base_path('addons'), dirname(base_path()).'/addons', dirname(base_path()).'/seo-ops-addons'] as $candidate) {
             if (is_dir($candidate.'/ai-prompt')) {
                 return $candidate;
             }

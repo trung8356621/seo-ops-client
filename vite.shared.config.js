@@ -4,7 +4,7 @@ import path from 'path';
 
 export function createViteConfig({ input, buildDirectory = 'build', reactPlugin = true, additionalPlugins = [], refresh = false, build = {} }) {
     return {
-        server: { fs: { allow: ['.', '..', path.resolve(import.meta.dirname, '../omnichannel-addons')] } },
+        server: { fs: { allow: ['.', '..', path.resolve(import.meta.dirname, '../addons')] } },
         plugins: [
             laravel({ input, buildDirectory, refresh }),
             ...(reactPlugin ? [react()] : []),

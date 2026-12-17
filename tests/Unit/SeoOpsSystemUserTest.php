@@ -61,7 +61,7 @@ final class SeoOpsSystemUserTest extends TestCase
     public function test_split_service_does_not_use_system_user_or_auth_fallback(): void
     {
         $path = dirname(__DIR__, 2).DIRECTORY_SEPARATOR
-            .'omnichannel-addons'.DIRECTORY_SEPARATOR
+            .'addons'.DIRECTORY_SEPARATOR
             .'content-projects'.DIRECTORY_SEPARATOR
             .'src'.DIRECTORY_SEPARATOR
             .'Services'.DIRECTORY_SEPARATOR
@@ -70,8 +70,8 @@ final class SeoOpsSystemUserTest extends TestCase
             .'SplitDraftContentProjectService.php';
 
         if (! is_file($path)) {
-            $path = 'D:'.DIRECTORY_SEPARATOR.'work'.DIRECTORY_SEPARATOR
-                .'omnichannel-addons'.DIRECTORY_SEPARATOR
+            $path = dirname(__DIR__, 3).DIRECTORY_SEPARATOR
+                .'addons'.DIRECTORY_SEPARATOR
                 .'content-projects'.DIRECTORY_SEPARATOR
                 .'src'.DIRECTORY_SEPARATOR
                 .'Services'.DIRECTORY_SEPARATOR

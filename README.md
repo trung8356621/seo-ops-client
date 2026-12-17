@@ -22,7 +22,7 @@ PHP 8.2+ (production 8.3), Composer, Node 20+, PostgreSQL 16 + pgvector, Redis.
 
 ```bash
 composer install
-# junction/symlink addons -> ../omnichannel-addons (gitignored)
+# junction/symlink addons -> ../addons (gitignored)
 npm install && npm run build      # rebuild when Vite entries change
 ```
 

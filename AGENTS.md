@@ -12,7 +12,7 @@ For all coding, editing, debugging, implementation, and testing tasks, apply `.a
   migration guards, SaveCoordinator JS), External Agent MCP + Manager API (`app/Api/ExternalAgent`,
   `routes/api-external-agent.php`, guide package `resources/external-agent/**`), Help seed (`resources/help-seed/**`).
 - Does NOT own: business SEO, Content, Media, WordPress, Publishing, Site Sync, Prompts, Search Intelligence, Agent
-  runtime, Keyword Foundation — see sibling `omnichannel-addons/AGENTS.md`.
+  runtime, Keyword Foundation — see sibling `../addons/AGENTS.md`.
 - The server-side chat runtime was retired (D-45); conversations run in the Native Manager Desktop (`desktop-agent`
   repo). The in-repo `desktop-agent/` folder is a stale copy, not the Desktop source.
 
@@ -41,7 +41,7 @@ Editor widget locks: all registered Editor widgets locked except `seo`. See `add
 
 ## Local development & VPS-first workflow
 
-- **VPS-first:** Read and edit code locally; audit runtime and accept UI directly on the VPS (`https://seo-ops.duckdns.org`) via SSH (`ssh seo-ops`).
+- **VPS-first:** Read and edit code locally in this `client` checkout and sibling `../addons`; audit runtime and accept UI directly on the VPS (`https://seo-ops.duckdns.org`) via SSH (`ssh seo-ops`).
 - **Deployment:** Prioritize `D:\work\seo-ops-sync` (read `D:\work\seo-ops-sync\README.md` first; never modify `seo-ops-sync` source) or follow `docs/operations/DEPLOYMENT.md` backup/rollback.
 - **No local env setup:** Do not run `php artisan serve`, `php -S`, start Docker Desktop, or create new local test/demo environments.
 - **Auth & smoke tests:** Use SSH and authenticated HTTP kernel smoke tests (`scripts/smoke_browser_check.php` pattern); never ask the owner to log in manually in a browser or create accounts/change passwords.

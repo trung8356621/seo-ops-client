@@ -52,7 +52,7 @@ final class SeoOffMembersContributorContractTest extends TestCase
     {
         foreach ([
             dirname(__DIR__, 2).'/addons',
-            dirname(__DIR__, 3).'/omnichannel-addons',
+            dirname(__DIR__, 3).'/addons',
             dirname(__DIR__, 3).'/addons',
         ] as $path) {
             $real = realpath($path);

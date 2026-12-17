@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "79d71c5c0016e6006ca7839f6febb883",
+    "content-hash": "6e46fc559e2acd836b74a1da18394804",
     "packages": [
         {
             "name": "anourvalar/eloquent-serialize",
@@ -4749,7 +4749,7 @@
             "version": "0.1.0",
             "dist": {
                 "type": "path",
-                "url": "../omnichannel-addons",
+                "url": "../addons",
                 "reference": "d62d93240ad3c160fdf4345234436d7e3724115a"
             },
             "require": {

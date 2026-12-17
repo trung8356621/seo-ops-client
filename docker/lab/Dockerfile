@@ -1,5 +1,5 @@
 # SEO-OPS lab image: PHP 8.3 FPM + pdo_pgsql. Build context = the workspace root
-# (parent of omnichannel-client and omnichannel-addons), see docker-compose.yml.
+# (parent of client and addons), see docker-compose.yml.
 FROM php:8.3-fpm-bookworm AS php-base
 
 RUN apt-get update \
@@ -11,7 +11,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-COPY omnichannel-client/docker/lab/php/lab.ini /usr/local/etc/php/conf.d/zz-lab.ini
+COPY client/docker/lab/php/lab.ini /usr/local/etc/php/conf.d/zz-lab.ini
 
 # Folder name matches LabMode's lab_folder_patterns (seo-ops-lab*): one of three lab signals.
 WORKDIR /srv/seo-ops-lab
@@ -23,8 +23,8 @@ CMD ["php-fpm"]
 
 # ---- prod-oriented: code baked into the image, no dev dependencies ----
 FROM php-base AS prod
-COPY omnichannel-addons /srv/omnichannel-addons
-COPY omnichannel-client /srv/seo-ops-lab
+COPY addons /srv/omnichannel-addons
+COPY client /srv/seo-ops-lab
 RUN rm -rf /srv/seo-ops-lab/addons /srv/seo-ops-lab/vendor /srv/seo-ops-lab/.env \
     && ln -s /srv/omnichannel-addons /srv/seo-ops-lab/addons \
     && composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader \

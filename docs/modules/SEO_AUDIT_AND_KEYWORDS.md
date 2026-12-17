@@ -5,7 +5,7 @@
 > Last verified: 2026-09-24  
 > Supersedes: `docs/archive/maps/MAP_SEO_AUDIT.md`, `MAP_SEO_PERFORMANCE_HUB.md`, `MAP_SEO_GSC_API_CONNECTIONS.md`, `docs/archive/audit-keywords/*` (architecture only — not phase playbooks)  
 > **Breaking (2026-09-17):** Keyword Intelligence workspace + Topics/`cluster_key` + DNA tables retired (`omnichannel-addons` `3dd18c8`).  
-> **Topic Core (site-scoped)** later replaced KI Topics — see sibling addons [`TOPIC_CORE.md`](../../../omnichannel-addons/docs/modules/TOPIC_CORE.md).  
+> **Topic Core (site-scoped)** later replaced KI Topics — see sibling addons [`TOPIC_CORE.md`](../../../addons/docs/modules/TOPIC_CORE.md).  
 > **Keyword MCP:** [`KEYWORD_MCP.md`](../contracts/KEYWORD_MCP.md) — Type 1 Landscape + Type 2 Relationship (**CLOSED — v1**).
 
 ## 1. Purpose
@@ -252,7 +252,7 @@ Worker must listen `seo` for rank jobs. No Queue Manager UI. Retired: `Recluster
 
 - [KEYWORD_MCP.md](../contracts/KEYWORD_MCP.md) — Keyword MCP Type 1 + Type 2 (**CLOSED — v1**)
 - bugs/keyword-mcp-type-2-deferred.md _(archived)_ — Type 2 deferred debt (not v1 blockers)
-- Sibling addons [TOPIC_CORE.md](../../../omnichannel-addons/docs/modules/TOPIC_CORE.md) — site-scoped Topic membership / DNA
+- Sibling addons [TOPIC_CORE.md](../../../addons/docs/modules/TOPIC_CORE.md) — site-scoped Topic membership / DNA
 - [ARTICLE_EDITOR.md](ARTICLE_EDITOR.md) — scoring client + save triggers score job
 - [CONTENT_PROJECTS.md](CONTENT_PROJECTS.md) — assign / Audit Notes DNA / Site Planning
 - CONTENT_PROJECT_ASSIGN_UI_2026_08.md _(archived)_ — 2026-08 assign consolidation

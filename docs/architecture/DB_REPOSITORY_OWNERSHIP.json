@@ -1,4 +1,4 @@
-﻿{
+{
     "generated_at": "2026-09-05",
     "note": "Physical repo ownership after Task 12 cutover + DB plane cutover (omi_client) + Seeding omi_seeding plane. Canonical Service DB credentials: Core service_database_connections (1:1). Legacy seo_database_connections / seeding_database_connections / seo_extension_states permanently retired (tombstone migrations 2026-09-22).",
     "repositories": {

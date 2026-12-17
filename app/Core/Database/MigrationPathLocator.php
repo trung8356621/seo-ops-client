@@ -82,7 +82,7 @@ final class MigrationPathLocator
             return $junction;
         }
 
-        $sibling = dirname($projectRoot).DIRECTORY_SEPARATOR.'omnichannel-addons';
+        $sibling = dirname($projectRoot).DIRECTORY_SEPARATOR.'addons';
         if (is_dir($sibling)) {
             return $sibling;
         }

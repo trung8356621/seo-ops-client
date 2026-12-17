@@ -113,7 +113,7 @@
     "repositories": [
         {
             "type": "path",
-            "url": "../omnichannel-addons",
+            "url": "../addons",
             "options": {
                 "symlink": true
             }

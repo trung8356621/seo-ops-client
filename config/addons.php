@@ -23,7 +23,7 @@ return [
 
     /*
     | Absolute or base_path-relative path to the addons monorepo root.
-    | Default: client/addons junction → ../omnichannel-addons
+    | Default: client/addons junction → ../addons
     */
     'addons_path' => env('OMNICHANNEL_ADDONS_PATH', 'addons'),
 

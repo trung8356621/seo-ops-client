@@ -3,7 +3,7 @@
 > Status: Canonical  
 > Owner: `search-intelligence` (+ `seo` gateways)  
 > Last verified: 2026-09-26  
-> Related: [`CONTEXT_GATEWAYS.md`](CONTEXT_GATEWAYS.md), [`AGENT_AND_MCP_CONTRACTS.md`](AGENT_AND_MCP_CONTRACTS.md), [`SEO_AUDIT_AND_KEYWORDS.md`](../modules/SEO_AUDIT_AND_KEYWORDS.md), sibling addons [`TOPIC_CORE.md`](../../../omnichannel-addons/docs/modules/TOPIC_CORE.md)  
+> Related: [`CONTEXT_GATEWAYS.md`](CONTEXT_GATEWAYS.md), [`AGENT_AND_MCP_CONTRACTS.md`](AGENT_AND_MCP_CONTRACTS.md), [`SEO_AUDIT_AND_KEYWORDS.md`](../modules/SEO_AUDIT_AND_KEYWORDS.md), sibling addons [`TOPIC_CORE.md`](../../../addons/docs/modules/TOPIC_CORE.md)  
 > Debt tracker: `bugs/keyword-mcp-type-2-deferred.md` _(archived)_
 
 Keyword MCP is **two separate contracts**. Do not conflate them. Do not treat either as a generic public API.

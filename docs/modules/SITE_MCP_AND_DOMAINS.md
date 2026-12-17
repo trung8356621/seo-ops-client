@@ -239,7 +239,7 @@ No Filament Queue Manager UI.
 - [WORDPRESS_BRIDGE.md](WORDPRESS_BRIDGE.md)
 - [CONTENT_PROJECTS.md](CONTENT_PROJECTS.md) — project scoping by role
 - [ARTICLE_EDITOR.md](ARTICLE_EDITOR.md) — CTA/link insert; Domain link list → [`ARTICLE_EDITOR_DOMAIN_LINK_LIST.md`](../architecture/ARTICLE_EDITOR_DOMAIN_LINK_LIST.md)
-- Addons Site Link Policy — `../omnichannel-addons/docs/modules/SITE_LINK_POLICY.md` (Domain Link List ≠ Site Sync catalog)
+- Addons Site Link Policy — `../../../addons/docs/modules/SITE_LINK_POLICY.md` (Domain Link List ≠ Site Sync catalog)
 - [AGENT_AND_MCP_CONTRACTS.md](../contracts/AGENT_AND_MCP_CONTRACTS.md)
 - [CONTEXT_GATEWAYS.md](../contracts/CONTEXT_GATEWAYS.md) — Site Intelligence vs Knowledge Profile; gateway boundaries
 - [SYSTEM_OVERVIEW.md](../architecture/SYSTEM_OVERVIEW.md)

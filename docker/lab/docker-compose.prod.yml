@@ -45,7 +45,7 @@ services:
   app:
     build:
       context: ../../..
-      dockerfile: omnichannel-client/docker/lab/Dockerfile
+      dockerfile: client/docker/lab/Dockerfile
       target: prod
     image: seo-ops-lab-php:prod
     environment: *app-env
