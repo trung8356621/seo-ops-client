@@ -482,4 +482,14 @@ return [
         'hide_idea_manager' => env('SEO_PLANNING_HIDE_IDEA_MANAGER', true),
         'hide_performance_hub' => env('SEO_PLANNING_HIDE_PERFORMANCE_HUB', true),
     ],
+
+    /**
+     * Prepare Step 1.5 — Market Research. gate: off | advisory (default, shown but not blocking) | enforce (required).
+     */
+    'market_research' => [
+        'gate' => env('SEO_MARKET_RESEARCH_GATE', 'advisory'),
+        'max_age_days' => env('SEO_MARKET_RESEARCH_MAX_AGE_DAYS', 180),
+        'lease_minutes' => env('SEO_MARKET_RESEARCH_LEASE_MINUTES', 90),
+        'drive_root' => env('SEO_MARKET_RESEARCH_DRIVE_ROOT', 'SEO-OPS/Market Research'),
+    ],
 ];
