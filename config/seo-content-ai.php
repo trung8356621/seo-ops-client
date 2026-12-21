@@ -481,6 +481,8 @@ return [
         'hide_project_planner' => env('SEO_PLANNING_HIDE_PROJECT_PLANNER', true),
         'hide_idea_manager' => env('SEO_PLANNING_HIDE_IDEA_MANAGER', true),
         'hide_performance_hub' => env('SEO_PLANNING_HIDE_PERFORMANCE_HUB', true),
+        // Owner's staffing target (e.g. 12). Planning shows capacity of eligible staff against it; never invents staff.
+        'target_staff' => env('SEO_PLANNING_TARGET_STAFF'),
     ],
 
     /**
