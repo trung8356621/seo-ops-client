@@ -1459,8 +1459,18 @@ final class ExternalAgentResultWriteMcpTest extends TestCase
 
         // The article of a rewrite is the live page: its Meta Description stays protected.
         $task->forceFill(['type' => SeoProjectTask::TYPE_REWRITE])->saveQuietly();
+        // An item without its own keyword (only the old title in source_content) keeps the keyword the page targets.
+        $article->articleMetas()->updateOrCreate(['meta_key' => 'seo_focus_keyword'], ['meta_value' => 'từ khóa đang nhắm']);
+        $task->forceFill(['keyword' => null, 'source_content' => 'Tiêu đề cũ của bài'])->saveQuietly();
+        $target = fn (): string => app(\Omnichannel\Addons\ContentProjects\Services\ContentProject\ContentProjectRewriteKeywordCanonicalizer::class)->selectTarget($task->fresh(), $article->fresh());
+        self::assertSame('từ khóa đang nhắm', $target());
         $send('nm-regen-0003', 'Meta khác', ['regenerate_existing' => true]);
         self::assertSame('Meta sai chủ đề', $meta());
+        self::assertSame('từ khóa đang nhắm', $article->articleMetas()->where('meta_key', 'seo_focus_keyword')->value('meta_value'));
+        $task->forceFill(['keyword' => 'từ khóa của kế hoạch'])->saveQuietly();
+        self::assertSame('từ khóa của kế hoạch', $target(), 'the keyword set on the item stays the authority');
+        $task->forceFill(['keyword' => null])->saveQuietly();
+        self::assertSame('Tiêu đề cũ của bài', app(\Omnichannel\Addons\ContentProjects\Services\ContentProject\ContentProjectRewriteKeywordCanonicalizer::class)->selectTarget($task->fresh(), new \Omnichannel\Addons\Content\Models\SeoArticle(['title' => 'Bài khác'])), 'an article without any keyword');
     }
 
     public function test_bulk_write_and_skip_with_pass_from_index_reverify_and_never_overwrite(): void
