@@ -1411,6 +1411,47 @@ final class ExternalAgentResultWriteMcpTest extends TestCase
         self::assertSame([], $writes, 'prompt.step_input must not write: '.implode(' | ', $writes));
     }
 
+    /** The Desktop Agent writes its own unreviewed article again: same slug and keyword, new Meta Description, old body kept. */
+    public function test_native_regenerate_replaces_its_own_meta_but_keeps_slug_and_the_old_body(): void
+    {
+        $scope = $this->seedEligibilityScope();
+        [$task, $article] = [$scope['tasks'][8], $scope['articles'][8]];
+        $article->forceFill(['review_status' => 'draft'])->saveQuietly();
+        $context = new \App\Api\ExternalAgent\ExternalAgentContext(\App\Models\ExternalAgentConnection::query()->latest('id')->firstOrFail(), (int) $this->siteA1->id);
+        $svc = app(\Omnichannel\Addons\ContentProjects\Services\ExternalAgent\NativeManagerGenerationService::class);
+        $send = function (string $id, string $meta, array $extra = []) use ($svc, $context, $task): array {
+            return $svc->submit($context, (int) $this->siteA1->id, $extra + [
+                'task_id' => (int) $task->id, 'request_id' => $id, 'outline' => "## Section One\nGợi ý.", 'vocabulary' => "### Synonyms\n- a\n- b\n- c\n- d\n- e",
+                'article_body' => 'Meta description: '.$meta."\n\n".$this->sampleArticleMarkdown(1100),
+            ], (int) $this->ownerA->id);
+        };
+        $meta = fn (): string => (string) $article->articleMetas()->where('meta_key', 'seo_meta_description')->value('meta_value');
+        foreach (['seo_meta_description', 'meta_description'] as $key) {
+            $article->articleMetas()->updateOrCreate(['meta_key' => $key], ['meta_value' => 'Meta sai chủ đề']);
+        }
+
+        try {
+            $send('nm-regen-0001', 'Meta đúng chủ đề');
+            self::fail('A written item needs the explicit request');
+        } catch (\RuntimeException $e) {
+            self::assertStringStartsWith('ITEM_ALREADY_GENERATED', $e->getMessage());
+        }
+        self::assertSame('Meta sai chủ đề', $meta());
+
+        self::assertSame('saved', $send('nm-regen-0002', 'Meta đúng chủ đề', ['regenerate_existing' => true])['status']);
+        $fresh = $article->fresh();
+        self::assertSame('Meta đúng chủ đề', $meta());
+        self::assertSame('oct-item-8', $fresh->slug);
+        self::assertStringContainsString('Section Two', (string) $fresh->body);
+        self::assertSame('draft', $fresh->review_status);
+        self::assertSame(['<p>Written eight.</p>'], \Omnichannel\Addons\Content\Models\SeoArticleRevision::query()->where('article_id', $article->id)->pluck('content')->all());
+
+        // The article of a rewrite is the live page: its Meta Description stays protected.
+        $task->forceFill(['type' => SeoProjectTask::TYPE_REWRITE])->saveQuietly();
+        $send('nm-regen-0003', 'Meta khác', ['regenerate_existing' => true]);
+        self::assertSame('Meta đúng chủ đề', $meta());
+    }
+
     public function test_bulk_write_and_skip_with_pass_from_index_reverify_and_never_overwrite(): void
     {
         $s = $this->seedEligibilityScope();
