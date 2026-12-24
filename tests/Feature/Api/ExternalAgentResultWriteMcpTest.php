@@ -1444,12 +1444,23 @@ final class ExternalAgentResultWriteMcpTest extends TestCase
         self::assertSame('oct-item-8', $fresh->slug);
         self::assertStringContainsString('Section Two', (string) $fresh->body);
         self::assertSame('draft', $fresh->review_status);
-        self::assertSame(['<p>Written eight.</p>'], \Omnichannel\Addons\Content\Models\SeoArticleRevision::query()->where('article_id', $article->id)->pluck('content')->all());
+        $kept = \Omnichannel\Addons\Content\Models\SeoArticleRevision::query()->where('article_id', $article->id)->get();
+        self::assertSame(['<p>Written eight.</p>'], $kept->pluck('content')->all());
+
+        // Restoring brings back the text with its own Meta Description; a revision without one leaves the current value.
+        Schema::connection('omi_seo_ai')->dropIfExists('article_editor_sessions');
+        (require base_path('../addons/content/database/migrations/2026_08_02_140100_create_article_editor_sessions_table.php'))->up();
+        $revisions = app(\Omnichannel\Addons\Content\Services\SeoArticleRevisionService::class);
+        $revisions->restoreRevisionToArticle($fresh, $kept[0]);
+        self::assertSame(['<p>Written eight.</p>', 'Meta sai chủ đề', 'oct-item-8'], [$article->fresh()->body, $meta(), $article->fresh()->slug]);
+        $kept[0]->forceFill(['seo_meta' => ['origin' => 'older revision']])->saveQuietly();
+        $revisions->restoreRevisionToArticle($article->fresh(), $kept[0]->fresh());
+        self::assertSame('Meta sai chủ đề', $meta());
 
         // The article of a rewrite is the live page: its Meta Description stays protected.
         $task->forceFill(['type' => SeoProjectTask::TYPE_REWRITE])->saveQuietly();
         $send('nm-regen-0003', 'Meta khác', ['regenerate_existing' => true]);
-        self::assertSame('Meta đúng chủ đề', $meta());
+        self::assertSame('Meta sai chủ đề', $meta());
     }
 
     public function test_bulk_write_and_skip_with_pass_from_index_reverify_and_never_overwrite(): void
