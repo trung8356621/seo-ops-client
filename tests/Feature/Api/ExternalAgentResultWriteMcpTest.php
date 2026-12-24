@@ -58,6 +58,7 @@ final class ExternalAgentResultWriteMcpTest extends TestCase
 
         $this->withoutMiddleware(EnsureApplicationInstalled::class);
         $this->bootSchemas();
+        $this->bootRevisionTable();
 
         $this->app->bind(
             \Omnichannel\Addons\Agent\Automation\Contracts\ActionExecutionLoggerContract::class,
@@ -774,6 +775,12 @@ final class ExternalAgentResultWriteMcpTest extends TestCase
         self::assertSame((int) $this->taskNew->id, $res->json('result.structuredContent.task_id'));
         self::assertNull($res->json('result.structuredContent.checkpoint'));
 
+        // The body it replaced can be restored from Version History; a retry of the same request adds no second copy.
+        $call($args, 101)->assertOk();
+        $kept = \Omnichannel\Addons\Content\Models\SeoArticleRevision::query()->where('article_id', $articleId)->get();
+        self::assertCount(1, $kept);
+        self::assertStringContainsString('Original body content', (string) $kept[0]->content);
+
         // Editor bootstrap: new body wins, the pre-write JSON is never served as the document.
         $fresh = $this->existingArticle->fresh();
         self::assertSame(2, (int) $fresh->document_version);
@@ -1175,6 +1182,21 @@ final class ExternalAgentResultWriteMcpTest extends TestCase
         app(\Omnichannel\Addons\Seo\Services\SeoCreateArticleSettingsService::class)->savePromptHookBindings([
             $hooks['outline'] => 11, $hooks['vocabulary'] => 12, $hooks['paid_writing'] => self::WRITING_PROMPT_ID,
         ]);
+    }
+
+    private function bootRevisionTable(): void
+    {
+        $schema = Schema::connection('omi_seo_ai');
+        $schema->dropIfExists('seo_article_revisions');
+        $schema->create('seo_article_revisions', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('article_id');
+            $table->unsignedBigInteger('user_id')->nullable();
+            $table->string('title', 500)->nullable();
+            $table->longText('content')->nullable();
+            $table->json('seo_meta')->nullable();
+            $table->timestamps();
+        });
     }
 
     private function bootEligibilityTables(): void
