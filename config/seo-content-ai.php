@@ -436,6 +436,12 @@ return [
      * Product Gallery Mode 1 — sprite validator + original fallback.
      * Nghi ngờ → fallback gốc; không chase collage hoàn hảo.
      */
+    // Images a Native Agent made with a personal subscription stay inside SEO-OPS until the Owner has settled their
+    // commercial use. true = the normal WordPress sync may take them.
+    'native_agent_images' => [
+        'publish_allowed' => (bool) env('NATIVE_AGENT_IMAGES_PUBLISH_ALLOWED', false),
+    ],
+
     'product_gallery' => [
         'mode' => 'mode_1_validator_fallback',
         'default_mode' => 'sprite', // sprite | parent_child | auto
