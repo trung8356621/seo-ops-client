@@ -169,6 +169,32 @@ final class ExternalAgentResultWriteMcpTest extends TestCase
         ]);
     }
 
+    public function test_new_product_stays_a_product_and_belongs_to_the_staff_member_not_the_connection(): void
+    {
+        $staff = User::query()->create(['name' => 'Staff', 'email' => 'staff-'.uniqid('', true).'@example.test', 'password' => Hash::make('password'), 'role' => 'staff', 'status' => User::STATUS_NORMAL]);
+        $this->projectA->update(['user_id' => $staff->id]);
+        $this->taskNew->update(['post_type' => SeoProjectTask::POST_TYPE_PRODUCT]);
+        $agent = app(ExternalAgentConnectionManager::class)->create('Agent', ExternalAgentScopeCatalog::defaultScopes(), (int) $this->ownerA->id, (int) $this->ownerA->id);
+        $call = fn (string $tool, array $args) => $this->postJson('/api/v1/external-agent/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $tool, 'arguments' => $args]], ['Authorization' => 'Bearer '.$agent['raw_key']])->assertOk();
+        $fingerprint = $call('project.object_info', ['object_type' => 'month', 'object_id' => '2026-08'])->json('result.structuredContent.last_generation_info.items_fingerprint');
+
+        $call('article.result_write', [
+            'request_id' => 'req-product-1',
+            'result_target' => ['task_id' => $this->taskNew->id, 'project_id' => $this->projectA->id, 'site_id' => $this->siteA1->id, 'article_id' => null],
+            'outline' => "## Section One\nGợi ý triển khai: chi tiết.", 'vocabulary' => "### Synonyms\n- seo\n- audit",
+            'article_body' => $this->sampleArticleMarkdown(1100), 'prompt_bundle_sha256' => 'bundle-hash-v1',
+            'bulk' => ['object_type' => 'month', 'object_id' => '2026-08', 'index' => 0, 'items_fingerprint' => $fingerprint],
+        ]);
+
+        $article = SeoArticle::query()->findOrFail($this->taskNew->fresh()->article_id);
+        self::assertNotSame('', trim((string) $article->body));
+        self::assertSame((int) $staff->id, (int) $article->user_id);
+        self::assertSame(['product', 'product'], [$article->articleMetas()->where('meta_key', 'content_type')->value('meta_value'), $article->articleMetas()->where('meta_key', 'wp_post_type')->value('meta_value')]);
+        // A content update that names no type keeps the type of the page (production has no articles.type column).
+        $action = app(\Omnichannel\Addons\Agent\Automation\Actions\Article\UpdateArticleContentAction::class);
+        self::assertSame('product', (new \ReflectionMethod($action, 'buildEditorBundle'))->invoke($action, $article, 'T', null, [])['publish_box']['post_type']);
+    }
+
     public function test_new_article_bulk_write_idempotency_checkpoint_and_index_stability(): void
     {
         $manager = app(ExternalAgentConnectionManager::class);
@@ -1737,7 +1763,9 @@ final class ExternalAgentResultWriteMcpTest extends TestCase
                 $table->string('role')->default(User::ROLE_OWNER);
                 $table->string('status')->default(User::STATUS_NORMAL);
                 $table->unsignedBigInteger('parent_id')->nullable();
+                $table->boolean('is_system')->default(false);
                 $table->timestamps();
+                $table->softDeletes();
             });
         }
 
