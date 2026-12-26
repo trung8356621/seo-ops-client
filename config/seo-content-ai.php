@@ -499,6 +499,15 @@ return [
     ],
 
     /**
+     * Publishing gate (Mode 1): content reaches WordPress only when a person approved this version and confirmed sending it.
+     * mode: off | record (checks and writes down, refuses nothing) | block. block_sites: site ids that block already, comma separated.
+     */
+    'publishing_gate' => [
+        'mode' => env('SEO_PUBLISH_GATE', 'record'),
+        'block_sites' => env('SEO_PUBLISH_GATE_BLOCK_SITES', ''),
+    ],
+
+    /**
      * SEO-OPS writes product reviews itself: off (Owner, 2026-12-26). Existing reviews are kept.
      */
     'product_reviews' => [

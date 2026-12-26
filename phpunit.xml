@@ -94,6 +94,7 @@
         <env name="SEO_TEST_USE_MYSQL" value="false" force="false"/>
         <!-- Writing unit tests use SystemAiClient → local System transport (legacy mode).
              Does NOT mean bypass SystemAiClient. Do not inherit developer remote cutover. -->
+        <env name="SEO_PUBLISH_GATE" value="off" force="true"/>
         <env name="SYSTEM_CAP_ARTICLE_CONTENT_GENERATE" value="legacy" force="true"/>
     </php>
 </phpunit>
