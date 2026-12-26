@@ -492,6 +492,13 @@ return [
     ],
 
     /**
+     * Releases of an article (what it was at each milestone, and who made it). false stops recording; what was recorded stays.
+     */
+    'article_releases' => [
+        'record' => env('SEO_ARTICLE_RELEASES_RECORD', true),
+    ],
+
+    /**
      * Prepare Step 1.5 — Market Research. gate: off | advisory (default, shown but not blocking) | enforce (required).
      */
     'market_research' => [
