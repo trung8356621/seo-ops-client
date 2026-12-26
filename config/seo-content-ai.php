@@ -499,6 +499,13 @@ return [
     ],
 
     /**
+     * SEO-OPS writes product reviews itself: off (Owner, 2026-12-26). Existing reviews are kept.
+     */
+    'product_reviews' => [
+        'generate' => env('SEO_PRODUCT_REVIEW_AUTO_CREATE', false),
+    ],
+
+    /**
      * Prepare Step 1.5 — Market Research. gate: off | advisory (default, shown but not blocking) | enforce (required).
      */
     'market_research' => [
