@@ -29,6 +29,7 @@
             background: #059669; color: #fff; cursor: pointer;
         }
         button[type=submit]:hover { background: #047857; }
+        button[type=submit]:disabled { opacity: 0.6; cursor: default; }
         .error { color: #dc2626; font-size: 0.875rem; margin: 0.35rem 0 0; }
         .divider { display: flex; align-items: center; gap: 0.75rem; margin: 1.25rem 0; color: #6b7280; font-size: 0.75rem; text-transform: uppercase; }
         .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid #e5e7eb; }
@@ -47,7 +48,7 @@
         </div>
         <h1>Đăng nhập SEO Ops</h1>
 
-        <form method="post" action="{{ route('login.store') }}">
+        <form id="login-form" method="post" action="{{ route('login.store') }}">
             @csrf
 
             <div class="field">
@@ -86,5 +87,33 @@
         </a>
     </div>
 </div>
+<script>
+(() => {
+    // One submit per click: a second POST carries the old CSRF token and fails.
+    const form = document.getElementById('login-form');
+    const button = form.querySelector('button[type=submit]');
+    let sending = false;
+    let timer = null;
+
+    const unlock = () => {
+        clearTimeout(timer);
+        sending = false;
+        button.disabled = false;
+    };
+
+    form.addEventListener('submit', (event) => {
+        if (sending) {
+            event.preventDefault();
+            return;
+        }
+        sending = true;
+        button.disabled = true;
+        // The navigation may be cancelled (Esc, network): never leave the form locked.
+        timer = setTimeout(unlock, 15000);
+    });
+
+    window.addEventListener('pageshow', unlock);
+})();
+</script>
 </body>
 </html>

@@ -1,10 +1,15 @@
 <?php
 
+use App\Models\User;
+use App\Services\Auth\PostLoginRedirector;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Session\TokenMismatchException;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 // Before vendor ModelNotFoundException autoloads: safe setModel for nested-array ids
 // (Livewire ImplicitlyBoundMethod / route binding). Prevents ErrorException mask.
@@ -131,5 +136,27 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Support\RuntimeLogger::report($e);
 
             return false;
+        });
+
+        // Stale login form (double submit, parallel tabs, page left open past the
+        // session lifetime): recover instead of showing "419 Page Expired".
+        // The rejected POST is never processed, so CSRF protection is unchanged.
+        $exceptions->render(function (HttpException $e, Request $request) {
+            if ($e->getStatusCode() !== 419
+                || ! $e->getPrevious() instanceof TokenMismatchException
+                || ! $request->isMethod('POST')
+                || ! $request->is('login')
+                || $request->expectsJson()) {
+                return null;
+            }
+
+            $user = Auth::user();
+            if ($user instanceof User) {
+                return redirect()->to(app(PostLoginRedirector::class)->urlFor($user));
+            }
+
+            return redirect()->route('login')
+                ->withInput($request->only('email'))
+                ->withErrors(['email' => 'Phiên đã hết hạn, vui lòng đăng nhập lại.']);
         });
     })->create();
