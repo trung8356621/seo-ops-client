@@ -39,6 +39,13 @@ Editor widget locks: all registered Editor widgets locked except `seo`. See `add
 - Reusable dev tools: `scripts/dev/`; repeatable maintenance: `scripts/maintenance/`. Generated output goes to an ignored
   temp directory. Delete one-off probes before finishing.
 
+## Test policy (Owner decision, 2026-12-30)
+
+- PostgreSQL is the default test database. Run MySQL only when compatibility between the two engines is itself in question; otherwise do not start it. Keep MySQL support and the existing MySQL tests.
+- Run the focused tests for what the change affects, not the full regression after each fix.
+- Work in this checkout. No clone, worktree, temporary source copy, Docker or new environment is required.
+- Rules that protect production, data, permissions and secrets are unchanged. Commands and setup: `../AGENTS.md`.
+
 ## Local development & VPS-first workflow
 
 - **VPS-first:** Read and edit code locally in this `client` checkout and sibling `../addons`; audit runtime and accept UI directly on the VPS (`https://seo-ops.duckdns.org`) via SSH (`ssh seo-ops`).

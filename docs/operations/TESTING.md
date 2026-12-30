@@ -2,8 +2,15 @@
 
 > Status: Canonical  
 > Owner: SeoContentAi  
-> Last verified: 2026-08-01  
+> Last verified: 2026-08-01 (database and scope: 2026-12-30)  
 > Supersedes: `docs/TESTING.md`, Site Sync playbook command dumps, hosting validation lists from `docs/archive/automation/*` (pointers only)
+
+## Database and scope
+
+- PostgreSQL (the production engine) is the default test database: PHPUnit group `pgsql`, `PG_LANE_*` variables.
+- The MySQL lane (`mysql-lane`, `MYSQL_LANE_*`) is only for checking compatibility between the two engines. It is not a step of every change.
+- Run the focused tests for the affected behavior, not the full regression after each fix.
+- Docker, a clone or a worktree is not required. Lane databases must be throwaway and end in `_test`.
 
 ## PHPUnit discovery
 

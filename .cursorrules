@@ -100,6 +100,10 @@ Ngoại lệ CSRF (validateCsrfTokens) chỉ được cấu hình hẹp theo rou
 
 8. VERIFY SAU KHI SỬA
 
+Database kiểm thử mặc định là PostgreSQL. Chỉ chạy MySQL khi cần xác minh tương thích giữa hai engine. Không xóa hỗ trợ MySQL hay test hiện có.
+
+Chỉ chạy test trong phạm vi ảnh hưởng, không chạy lại toàn bộ regression sau mỗi bản sửa. Không bắt buộc clone, worktree, Docker hay môi trường mới. Chi tiết: `AGENTS.md`.
+
 PHP (remote / production host): chạy test nhỏ nhất qua PHPUnit, không dùng `php artisan test` làm chuẩn:
 
 `$PHP_BIN vendor/bin/phpunit --filter=ClassOrMethodName`
