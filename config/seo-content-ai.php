@@ -442,6 +442,9 @@ return [
         'publish_allowed' => (bool) env('NATIVE_AGENT_IMAGES_PUBLISH_ALLOWED', false),
     ],
 
+    // A new product a Native Agent writes keeps its product type and description on the page (package 4B).
+    'native_product_meta' => (bool) env('SEO_NATIVE_PRODUCT_META', false),
+
     'product_gallery' => [
         'mode' => 'mode_1_validator_fallback',
         'default_mode' => 'sprite', // sprite | parent_child | auto
