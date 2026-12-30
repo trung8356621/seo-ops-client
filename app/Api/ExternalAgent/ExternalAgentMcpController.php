@@ -59,7 +59,7 @@ final class ExternalAgentMcpController
             ],
             'connection' => $this->connectionSummary($context),
             'toolNameStyle' => ExternalAgentToolNaming::styleFromRequest($request),
-            'tools' => ExternalAgentToolNaming::presentTools($this->toolDefinitions($context), ExternalAgentToolNaming::styleFromRequest($request)),
+            'tools' => ExternalAgentToolNaming::presentTools($this->listedTools($context, $request), ExternalAgentToolNaming::styleFromRequest($request)),
         ])->header('Cache-Control', 'no-store');
     }
 
@@ -105,11 +105,31 @@ final class ExternalAgentMcpController
             'notifications/initialized' => response('', 202)->header('Cache-Control', 'no-store'),
             'ping' => $this->rpcResult($id, new \stdClass),
             'tools/list' => $this->rpcResult($id, [
-                'tools' => ExternalAgentToolNaming::presentTools($this->toolDefinitions($context), $toolNameStyle),
+                'tools' => ExternalAgentToolNaming::presentTools($this->listedTools($context, $request), $toolNameStyle),
             ]),
             'tools/call' => $this->callTool($id, $context, $params),
             default => $this->rpcError($id, -32601, "Method not found: {$method}", 404),
         };
+    }
+
+    /**
+     * The Desktop starts its AI runtimes with native tool names; those sessions are offered the SEO Analysis tools
+     * only. Their security layer stops a turn on any other tool, so new Manager scopes must not lengthen their list.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function listedTools(ExternalAgentContext $context, Request $request): array
+    {
+        $tools = $this->toolDefinitions($context);
+        if (! $context->isDesktopManager()
+            || ExternalAgentToolNaming::styleFromRequest($request) !== ExternalAgentToolNaming::STYLE_NATIVE) {
+            return $tools;
+        }
+
+        return array_values(array_filter(
+            $tools,
+            static fn (array $tool): bool => $tool['name'] === 'connection.ping' || in_array($tool['name'], self::SEO_ANALYSIS_TOOLS, true),
+        ));
     }
 
     /**

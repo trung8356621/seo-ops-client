@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use App\Api\Access\TemporaryServiceAccessContext;
+use App\Api\ExternalAgent\ExternalAgentContext;
+use App\Api\ExternalAgent\Middleware\AuthenticateExternalAgent;
 use App\Api\Middleware\AuthenticateServiceApi;
 use App\Api\Middleware\ResolveTemporaryServiceAccess;
 use App\Api\Services\ServiceApiContext;
@@ -168,6 +170,13 @@ class AppServiceProvider extends ServiceProvider
             $context = $request->attributes->get(AuthenticateServiceApi::REQUEST_CONTEXT_KEY);
             if ($context instanceof ServiceApiContext) {
                 return Limit::perMinute(120)->by('svc-api:'.$context->credentialId());
+            }
+
+            // Native Desktop Manager: the Owner's own tool, already authenticated and role-checked. One screen reads six
+            // websites at once, so 60 a minute refused normal work; this only stops a runaway loop.
+            $agent = $request->attributes->get(AuthenticateExternalAgent::REQUEST_CONTEXT_KEY);
+            if ($agent instanceof ExternalAgentContext && $agent->isDesktopManager()) {
+                return Limit::perMinute(1200)->by('desktop-manager:'.$agent->connectionId());
             }
 
             $prefix = substr((string) $request->bearerToken(), 0, 17);

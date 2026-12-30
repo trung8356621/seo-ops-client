@@ -61,6 +61,18 @@ final class ExternalAgentScopeCatalog
     }
 
     /**
+     * Scopes of every Native Desktop Manager connection. They follow the Manager role, not the stored key: a scope
+     * added here reaches keys already issued on their next request. Read scopes only — what a Manager writes goes
+     * through the Manager workflows, which check the role and the website on every call.
+     *
+     * @return list<string>
+     */
+    public static function desktopManagerScopes(): array
+    {
+        return self::readOnlyScopes();
+    }
+
+    /**
      * Explicitly forbidden capabilities that must never be granted to External Agents.
      *
      * @return list<string>

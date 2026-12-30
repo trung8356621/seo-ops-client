@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Tests\Feature\Api;
 
 use App\Api\ExternalAgent\Contracts\ExternalAgentManagerDataProvider;
+use App\Api\ExternalAgent\Contracts\ExternalAgentObjectDataProvider;
+use App\Api\ExternalAgent\Contracts\ExternalAgentPromptMcpProvider;
+use App\Api\ExternalAgent\Contracts\ExternalAgentSeoAnalysisProvider;
 use App\Api\ExternalAgent\ExternalAgentConnectionManager;
 use App\Api\ExternalAgent\ExternalAgentResourceScope;
 use App\Api\ExternalAgent\ExternalAgentScopeCatalog;
@@ -91,7 +94,7 @@ final class ExternalAgentNativeManagerTest extends TestCase
 
         self::assertTrue($conn->isDesktopManager());
         self::assertTrue($conn->isReadOnly());
-        self::assertSame([ExternalAgentScopeCatalog::SCOPE_SEO_ANALYSIS_READ], $conn->scopeList());
+        self::assertSame(ExternalAgentScopeCatalog::desktopManagerScopes(), $conn->scopeList());
         self::assertSame([101, 102], $scope->effectiveSiteIds($conn));
         self::assertFalse($scope->allowsSite($conn, 201), 'another account site is never in scope');
 
@@ -100,6 +103,56 @@ final class ExternalAgentNativeManagerTest extends TestCase
 
         Site::query()->whereKey(101)->delete();
         self::assertSame([102, 104], $scope->effectiveSiteIds($conn->fresh()), 'site removed from the account leaves issued keys');
+    }
+
+    public function test_issued_desktop_keys_follow_the_manager_scopes_and_external_keys_keep_theirs(): void
+    {
+        $manager = app(ExternalAgentConnectionManager::class);
+        $desk = $manager->createDesktopManager('Old desk', (int) $this->owner->id, excludedSiteIds: [103]);
+        // Keys issued earlier: one with a shorter list, one that somehow carries a write scope.
+        foreach ([['seo:analysis:read'], [], ['article:result:write']] as $stored) {
+            $desk['connection']->forceFill(['scopes' => $stored])->save();
+            $summary = $this->withHeader('Authorization', 'Bearer '.$desk['raw_key'])->getJson('/api/v1/external-agent/mcp')->assertOk()->json('connection');
+            self::assertSame(['prompt:read', 'project:read', 'seo:analysis:read'], $summary['scopes']);
+            self::assertTrue($summary['read_only'], 'never a write scope');
+            self::assertSame([103], $summary['excluded_site_ids']);
+        }
+        self::assertSame($desk['connection']->key_hash, $desk['connection']->fresh()->key_hash, 'same key, nothing re-issued');
+        self::assertSame([101, 102], app(ExternalAgentResourceScope::class)->effectiveSiteIds($desk['connection']->fresh()));
+
+        $external = $manager->create('Agent', ['prompt:read'], (int) $this->owner->id, (int) $this->owner->id);
+        self::assertSame(['prompt:read'], $external['connection']->fresh()->scopeList());
+        self::assertFalse($external['connection']->fresh()->hasScope('seo:analysis:read'));
+    }
+
+    public function test_ai_sessions_of_the_desktop_are_offered_the_seo_tools_only(): void
+    {
+        foreach ([ExternalAgentPromptMcpProvider::class, ExternalAgentObjectDataProvider::class, ExternalAgentSeoAnalysisProvider::class] as $provider) {
+            $this->app->instance($provider, $this->createStub($provider));
+        }
+        $manager = app(ExternalAgentConnectionManager::class);
+        $names = fn (string $key, string $style): array => array_column($this->withHeaders(['Authorization' => 'Bearer '.$key, 'X-SEO-OPS-Tool-Names' => $style])
+            ->postJson('/api/v1/external-agent/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertOk()->json('result.tools'), 'name');
+        $desk = $manager->createDesktopManager('Desk', (int) $this->owner->id)['raw_key'];
+
+        self::assertContains('prompt.get', $names($desk, 'canonical'));
+        self::assertContains('seo.site_list', $names($desk, 'canonical'));
+        $offered = $names($desk, 'native');
+        self::assertContains('seo_site_list', $offered);
+        self::assertSame([], array_values(array_filter($offered, static fn (string $n): bool => ! str_starts_with($n, 'seo_') && $n !== 'connection_ping')));
+
+        $agent = $manager->create('Agent', ['prompt:read'], (int) $this->owner->id, (int) $this->owner->id)['raw_key'];
+        self::assertContains('prompt_get', $names($agent, 'native'), 'an External Agent keeps its list');
+    }
+
+    public function test_only_the_desktop_connection_gets_the_higher_call_limit(): void
+    {
+        $manager = app(ExternalAgentConnectionManager::class);
+        $limit = fn (string $key): string => (string) $this->withHeader('Authorization', 'Bearer '.$key)
+            ->getJson('/api/v1/external-agent/mcp')->assertOk()->headers->get('X-RateLimit-Limit');
+
+        self::assertSame('1200', $limit($manager->createDesktopManager('Desk', (int) $this->owner->id)['raw_key']));
+        self::assertSame('60', $limit($manager->create('Agent', ['seo:analysis:read'], (int) $this->owner->id, (int) $this->owner->id)['raw_key']));
     }
 
     public function test_exclusions_must_belong_to_the_account(): void
@@ -390,7 +443,7 @@ final class ExternalAgentNativeManagerTest extends TestCase
         $manager->setActive($conn, false);
         $conn = $conn->fresh();
         self::assertSame(ExternalAgentConnection::AUDIENCE_DESKTOP_MANAGER, $conn->audienceType());
-        self::assertSame(['seo:analysis:read'], array_values((array) $conn->scopes));
+        self::assertSame(ExternalAgentScopeCatalog::desktopManagerScopes(), $conn->scopeList());
         self::assertSame([101, 103], app(ExternalAgentResourceScope::class)->effectiveSiteIds($conn));
         self::assertSame(ExternalAgentConnection::STATUS_INACTIVE, $conn->status);
 

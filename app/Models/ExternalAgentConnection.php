@@ -97,10 +97,17 @@ class ExternalAgentConnection extends Model
     }
 
     /**
+     * Effective scopes. A Desktop Manager connection has the scopes of its role (the stored list is only a record of
+     * what was issued); an External Agent connection has exactly the scopes it was given.
+     *
      * @return list<string>
      */
     public function scopeList(): array
     {
+        if ($this->isDesktopManager()) {
+            return ExternalAgentScopeCatalog::desktopManagerScopes();
+        }
+
         $scopes = $this->scopes;
         if (! is_array($scopes)) {
             return [];

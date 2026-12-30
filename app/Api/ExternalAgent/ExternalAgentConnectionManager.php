@@ -142,7 +142,7 @@ final class ExternalAgentConnectionManager
             throw new InvalidArgumentException('Desktop Manager connections require a Manager-or-above user ('.$verdict['reason'].').');
         }
 
-        $scopes = [ExternalAgentScopeCatalog::SCOPE_SEO_ANALYSIS_READ];
+        $scopes = ExternalAgentScopeCatalog::desktopManagerScopes();
         [$siteMode, $siteId, $excluded] = $this->normalizeSiteRule($siteMode, $siteId, $excludedSiteIds, (int) $ownerId);
 
         return DB::transaction(function () use ($name, $scopes, $userId, $ownerId, $siteId, $siteMode, $excluded): array {
