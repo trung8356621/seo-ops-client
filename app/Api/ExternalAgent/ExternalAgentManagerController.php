@@ -331,6 +331,10 @@ final class ExternalAgentManagerController
         if (! in_array($workflow, $provider->workflows(), true)) {
             return $this->error('workflow_unavailable', 'Workflow is not available.', 404);
         }
+        $refused = app(AgentRunConstraints::class)->refusal($request, $workflow, $action);
+        if ($refused !== null) {
+            return $this->error($refused['code'], $refused['message'], $refused['status']);
+        }
         /** @var User $user */
         $user = $verdict['user'];
         $method = strtoupper($request->getMethod());
