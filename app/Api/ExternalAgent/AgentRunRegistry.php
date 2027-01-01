@@ -79,7 +79,7 @@ final class AgentRunRegistry
             throw new AgentRunRefusal('run_invalid');
         }
         if ($level > $this->maxLevel()) {
-            throw new AgentRunRefusal('run_level');
+            throw new AgentRunRefusal('run_level', null, ['max_level' => $this->maxLevel()]);
         }
         if (array_diff($siteIds, $this->scope->effectiveSiteIds($connection)) !== []) {
             throw new AgentRunRefusal('run_scope');
@@ -113,7 +113,7 @@ final class AgentRunRegistry
                 throw new AgentRunRefusal('run_scope', 'Cấp lại mã không được thêm website cho lượt chạy.');
             }
             if ($level > $run->level) {
-                throw new AgentRunRefusal('run_level', 'Cấp lại mã không được nâng quyền của lượt chạy.');
+                throw new AgentRunRefusal('run_level', 'Cấp lại mã không được nâng quyền của lượt chạy.', ['max_level' => min($run->level, $this->maxLevel())]);
             }
             $run->forceFill($issued + ['site_ids' => $siteIds, 'constraints' => $this->merge($run->constraintList(), $asked), 'level' => $level])->save();
             $this->voidBroken([$run->id], $run->constraintList());
@@ -130,7 +130,7 @@ final class AgentRunRegistry
                 throw new AgentRunRefusal('run_scope', 'Lượt sau không được thêm website so với lượt trước.');
             }
             if ($level > $parent->level) {
-                throw new AgentRunRefusal('run_level', 'Lượt sau không được có quyền cao hơn lượt trước.');
+                throw new AgentRunRefusal('run_level', 'Lượt sau không được có quyền cao hơn lượt trước.', ['max_level' => min($parent->level, $this->maxLevel())]);
             }
             $asked = $this->merge($parent->constraintList(), $asked);
             // A new order of the same conversation: what was waiting for a yes is no longer what the person wants.
