@@ -47,6 +47,8 @@ return new class extends Migration
                 $t->string('workflow', 48);
                 $t->string('action', 48);
                 $t->json('input');
+                // Of what the Agent sent: the same key with other content is a mistake, not a repetition.
+                $t->string('input_hash', 64);
                 $t->json('site_ids');
                 $t->json('effects');
                 $t->json('constraints');

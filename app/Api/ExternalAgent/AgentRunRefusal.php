@@ -29,6 +29,8 @@ final class AgentRunRefusal extends \RuntimeException
         'action_void' => [409, 'Đề xuất này đã được thay hoặc đã bị hủy. Không có gì được ghi.'],
         'action_unclear' => [409, 'Chưa rõ đã ghi hay chưa. Máy chủ không tự ghi lại.'],
         'action_failed' => [409, 'Không ghi được. Đã kiểm tra lại: không có gì được ghi.'],
+        'action_empty' => [409, 'Không có gì mới để ghi.'],
+        'manager_lost' => [403, 'Bạn không còn quyền Manager hoặc khóa kết nối đã bị khóa. Không có gì được ghi.'],
         'undo_unavailable' => [409, 'Việc này không còn gì để hoàn tác.'],
     ];
 

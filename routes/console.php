@@ -174,3 +174,8 @@ if ((bool) config('h1-license.schedule_enabled', false)) {
         ->withoutOverlapping(4);
 }
 
+if ((bool) config('external_agent.agent_runs.enabled', false)) {
+    Schedule::command('external-agent:prune-runs')
+        ->dailyAt('03:40')
+        ->withoutOverlapping(30);
+}

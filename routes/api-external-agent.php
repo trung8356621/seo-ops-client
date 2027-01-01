@@ -54,6 +54,12 @@ Route::middleware(['external.agent.api', 'throttle:service-api'])
                 Route::post('{run}/constraints', [AgentRunController::class, 'constraints'])->name('constraints');
                 Route::post('{run}/close', [AgentRunController::class, 'close'])->name('close');
                 Route::post('{run}/cancel', [AgentRunController::class, 'cancel'])->name('cancel');
+                // The run proposes and asks; choosing, confirming and undoing need the Manager key (P17B).
+                Route::post('{run}/actions', [AgentRunController::class, 'propose'])->name('actions');
+                Route::get('{run}/actions/{agentAction}', [AgentRunController::class, 'show'])->name('actions.show');
+                Route::post('{run}/actions/{agentAction}/select', [AgentRunController::class, 'select'])->name('actions.select');
+                Route::post('{run}/actions/{agentAction}/confirm', [AgentRunController::class, 'confirm'])->name('actions.confirm');
+                Route::post('{run}/actions/{agentAction}/undo', [AgentRunController::class, 'undo'])->name('actions.undo');
             });
         });
     });
