@@ -139,7 +139,8 @@ final class AgentRunActions
         if ($action->status !== Action::EXECUTING || ! $action->wasChanged('status')) {
             return $action; // somebody confirmed it before: that answer
         }
-        $actor = $this->actor($connection, $user, array_map('intval', $action->site_ids));
+        // The same websites as when the preview was made, otherwise it could not be compared.
+        $actor = $this->actor($connection, $user, $action->undo_of_id !== null ? array_map('intval', $action->site_ids) : array_values(array_intersect($run->siteIds(), $this->scope->effectiveSiteIds($connection))));
         $agreed = function (array $preview) use ($action, $connection, $run, $user): void {
             $this->assertStillAllowed($connection, $run, $user, $action);
             if (! hash_equals($action->preview_hash, self::previewHash($preview))) {
