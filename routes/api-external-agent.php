@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Api\ExternalAgent\AgentRunController;
 use App\Api\ExternalAgent\ExternalAgentContextController;
 use App\Api\ExternalAgent\ExternalAgentManagerController;
 use App\Api\ExternalAgent\ExternalAgentMcpController;
@@ -47,6 +48,13 @@ Route::middleware(['external.agent.api', 'throttle:service-api'])
             Route::match(['GET', 'POST'], 'workflows/{workflow}/{action}', [ExternalAgentManagerController::class, 'workflow'])
                 ->where(['workflow' => '[a-z][a-z0-9-]*', 'action' => '[a-z][a-z0-9-]*'])
                 ->name('api.v1.external-agent.manager.workflows');
+            // Runs of the Desktop Agent (AG-02 P17): off unless external_agent.agent_runs.enabled.
+            Route::prefix('runs')->name('api.v1.external-agent.manager.runs.')->where(['run' => 'ar_[a-z0-9]{26}', 'agentAction' => 'aa_[a-z0-9]{26}'])->group(function (): void {
+                Route::post('/', [AgentRunController::class, 'register'])->name('register');
+                Route::post('{run}/constraints', [AgentRunController::class, 'constraints'])->name('constraints');
+                Route::post('{run}/close', [AgentRunController::class, 'close'])->name('close');
+                Route::post('{run}/cancel', [AgentRunController::class, 'cancel'])->name('cancel');
+            });
         });
     });
 

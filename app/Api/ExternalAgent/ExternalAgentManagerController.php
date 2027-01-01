@@ -61,6 +61,7 @@ final class ExternalAgentManagerController
                 'read_only' => $context->isReadOnly(),
             ],
             'scope' => $this->scope->describe($context->connection),
+            'agent_runs' => app(AgentRunRegistry::class)->describe(),
             'checked_at' => now()->toIso8601String(),
         ]);
     }
@@ -331,7 +332,7 @@ final class ExternalAgentManagerController
         if (! in_array($workflow, $provider->workflows(), true)) {
             return $this->error('workflow_unavailable', 'Workflow is not available.', 404);
         }
-        $refused = app(AgentRunConstraints::class)->refusal($request, $workflow, $action);
+        $refused = app(AgentRunConstraints::class)->refusal($request, $workflow, $action, $context->run?->constraintList() ?? []);
         if ($refused !== null) {
             return $this->error($refused['code'], $refused['message'], $refused['status']);
         }
@@ -339,10 +340,22 @@ final class ExternalAgentManagerController
         $user = $verdict['user'];
         $method = strtoupper($request->getMethod());
         $input = $method === 'GET' ? $request->query() : $request->json()->all();
+        $input = is_array($input) ? $input : [];
+        $gate = app(AgentRunGate::class);
+        try {
+            if ($context->run === null) {
+                $gate->assertKeyMayAct($request, $context->connection);
+            }
+            $siteIds = $context->run === null
+                ? array_values(array_map('intval', $this->scope->effectiveSiteIds($context->connection)))
+                : $gate->before($request, $context->connection, $context->run, $workflow, $action, $input, $context->requestedSiteId);
+        } catch (AgentRunRefusal $e) {
+            return $this->error($e->reason, $e->getMessage(), $e->status);
+        }
         $actor = new ExternalAgentManagerActor(
             (int) $user->id,
             $context->connectionId(),
-            array_values(array_map('intval', $this->scope->effectiveSiteIds($context->connection))),
+            $siteIds,
             $verdict['seo_role'] ?? null,
             (int) ($context->connection->account_owner_id ?? 0) > 0
                 ? (int) $context->connection->account_owner_id
@@ -352,12 +365,20 @@ final class ExternalAgentManagerController
         $previous = Auth::user();
         Auth::setUser($user);
         try {
-            $result = $provider->handle($workflow, $action, $method, is_array($input) ? $input : [], $actor);
+            $result = $provider->handle($workflow, $action, $method, $input, $actor);
         } finally {
             if ($previous !== null) {
                 Auth::setUser($previous);
             } else {
                 Auth::forgetUser();
+            }
+        }
+
+        if ($context->run !== null) {
+            try {
+                $result['body'] = $gate->after($context->connection, $context->run, $workflow, $action, (array) $result['body'], $siteIds);
+            } catch (AgentRunRefusal $e) {
+                return $this->error($e->reason, $e->getMessage(), $e->status);
             }
         }
 

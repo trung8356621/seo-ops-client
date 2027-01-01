@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Api\ExternalAgent;
 
 use App\Models\ExternalAgentConnection;
+use App\Models\ExternalAgentRun;
 
 /**
  * Request-scoped External Agent auth context (set by AuthenticateExternalAgent).
@@ -14,6 +15,8 @@ final class ExternalAgentContext
     public function __construct(
         public readonly ExternalAgentConnection $connection,
         public readonly ?int $requestedSiteId = null,
+        /** Set when the caller used the short-lived token of a run instead of the key itself (P17). */
+        public readonly ?ExternalAgentRun $run = null,
     ) {}
 
     public function connectionId(): int

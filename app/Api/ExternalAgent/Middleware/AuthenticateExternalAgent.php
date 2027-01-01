@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Api\ExternalAgent\Middleware;
 
+use App\Api\ExternalAgent\AgentRunRefusal;
+use App\Api\ExternalAgent\AgentRunRegistry;
 use App\Api\ExternalAgent\DesktopManagerAccess;
 use App\Api\ExternalAgent\ExternalAgentContext;
 use App\Api\ExternalAgent\ExternalAgentKeyResolver;
@@ -20,15 +22,20 @@ use Symfony\Component\HttpFoundation\Response;
  * Authenticates inbound External Agent MCP requests.
  * Accepts ext_agent_* keys ONLY — never accepts OPS Server Key (services.service_key),
  * Service API keys (svc_live_* / svc_gate_*), or Model Provider keys.
+ * The token of an Agent run (ext_run_*) stands for the key that registered the run: the key, the Manager role and the
+ * websites are checked as for the key itself, and it opens only the routes in RUN_ROUTES.
  */
 final class AuthenticateExternalAgent
 {
     public const REQUEST_CONTEXT_KEY = 'external_agent_context';
 
+    private const RUN_ROUTES = ['workflows', 'runs.constraints', 'runs.close', 'runs.cancel', 'runs.actions', 'runs.actions.show'];
+
     public function __construct(
         private readonly ExternalAgentKeyResolver $resolver,
         private readonly SiteAccess $siteAccess,
         private readonly DesktopManagerAccess $managerAccess,
+        private readonly AgentRunRegistry $runs,
     ) {}
 
     public function handle(Request $request, Closure $next): Response
@@ -38,7 +45,21 @@ final class AuthenticateExternalAgent
             return $this->error('external_agent_unauthorized', 'External Agent API key is required.', 401);
         }
 
-        $connection = $this->resolver->resolve($token);
+        $run = null;
+        if (str_starts_with($token, AgentRunRegistry::TOKEN_SCHEME)) {
+            try {
+                $run = $this->runs->resolve($token);
+            } catch (AgentRunRefusal $e) {
+                return $this->error($e->reason, $e->getMessage(), $e->status);
+            }
+            $route = (string) $request->route()?->getName();
+            if (! in_array($route, array_map(static fn (string $r): string => 'api.v1.external-agent.manager.'.$r, self::RUN_ROUTES), true)
+                || ($request->route('run') !== null && $request->route('run') !== $run->run_ref)) {
+                return $this->error('run_action_not_allowed', 'Mã của lượt chạy không dùng được ở đây.', 403);
+            }
+        }
+
+        $connection = $run !== null ? ExternalAgentConnection::query()->find($run->connection_id) : $this->resolver->resolve($token);
         if (! $connection instanceof ExternalAgentConnection) {
             return $this->error('external_agent_unauthorized', 'Invalid External Agent API key.', 401);
         }
@@ -55,9 +76,11 @@ final class AuthenticateExternalAgent
         // apply to keys already issued). External-audience keys keep their original behaviour.
         if ($connection->isDesktopManager()) {
             $verdict = $this->managerAccess->evaluateConnection($connection);
-            if (! $verdict['allowed']) {
+            if (! $verdict['allowed'] || ($run !== null && (int) $verdict['user']->id !== $run->actor_user_id)) {
                 return $this->error(DesktopManagerAccess::ERROR_CODE, 'Desktop Manager requires Manager or above for this account.', 403);
             }
+        } elseif ($run !== null) {
+            return $this->error('desktop_manager_required', 'Manager workflows require a Desktop Manager connection.', 403);
         }
 
         $requestedSiteId = $this->extractRequestedSiteId($request);
@@ -74,7 +97,7 @@ final class AuthenticateExternalAgent
             }
         }
 
-        $context = new ExternalAgentContext($connection, $requestedSiteId);
+        $context = new ExternalAgentContext($connection, $requestedSiteId, $run);
         $request->attributes->set(self::REQUEST_CONTEXT_KEY, $context);
         app()->instance(ExternalAgentContext::class, $context);
 
