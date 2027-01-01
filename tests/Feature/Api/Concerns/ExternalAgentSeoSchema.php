@@ -88,7 +88,9 @@ trait ExternalAgentSeoSchema
                 $table->string('password');
                 $table->string('role')->default(User::ROLE_OWNER);
                 $table->string('status')->default(User::STATUS_NORMAL);
+                $table->boolean('is_system')->default(false);
                 $table->unsignedBigInteger('parent_id')->nullable();
+                $table->softDeletes();
                 $table->timestamps();
             });
         }
@@ -232,6 +234,17 @@ trait ExternalAgentSeoSchema
                 $table->unsignedBigInteger('article_id');
                 $table->string('meta_key');
                 $table->longText('meta_value')->nullable();
+                $table->timestamps();
+            });
+
+            Schema::connection($conn)->dropIfExists('seo_article_revisions');
+            Schema::connection($conn)->create('seo_article_revisions', function (Blueprint $table): void {
+                $table->id();
+                $table->unsignedBigInteger('article_id');
+                $table->unsignedBigInteger('user_id')->nullable();
+                $table->string('title', 500)->nullable();
+                $table->longText('content')->nullable();
+                $table->json('seo_meta')->nullable();
                 $table->timestamps();
             });
 

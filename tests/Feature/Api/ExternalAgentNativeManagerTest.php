@@ -318,7 +318,7 @@ final class ExternalAgentNativeManagerTest extends TestCase
             $table->timestamps();
         });
         $db = \Illuminate\Support\Facades\DB::connection($conn);
-        // site 101 vi: 2 with links, 1 without, 1 unknown (no profile), 1 null; 1 trashed (ignored); 1 en; site 102: 1
+        // site 101 vi: 2 with links, 1 unknown (no profile), 1 null; 1 draft and 1 trashed (neither is counted); 1 en without; site 102: 1
         $rows = [
             [1, 101, 'publish', 'vi', 3], [2, 101, 'publish', 'vi', 1], [3, 101, 'draft', 'vi', 0], [4, 101, 'publish', 'vi', false],
             [5, 101, 'publish', 'vi', null], [6, 101, 'trash', 'vi', 0], [7, 101, 'publish', 'en', 0], [8, 102, 'publish', 'vi', 0],
@@ -337,12 +337,12 @@ final class ExternalAgentNativeManagerTest extends TestCase
 
         $this->withHeaders($auth)->getJson('/api/v1/external-agent/manager/metrics?site_id=101&data_language=vi')
             ->assertOk()
-            ->assertJsonPath('data.articles.total', 5)
+            ->assertJsonPath('data.articles.total', 4)
             ->assertJsonPath('data.articles.with_internal_links', 2)
-            ->assertJsonPath('data.articles.without_internal_links', 1)
+            ->assertJsonPath('data.articles.without_internal_links', 0)
             ->assertJsonPath('data.articles.internal_link_unknown', 2);
         $this->withHeaders($auth)->getJson('/api/v1/external-agent/manager/metrics?site_id=101&data_language=all')
-            ->assertOk()->assertJsonPath('data.articles.total', 6)->assertJsonPath('data.articles.without_internal_links', 2);
+            ->assertOk()->assertJsonPath('data.articles.total', 5)->assertJsonPath('data.articles.without_internal_links', 1);
 
         $plan = ['plan' => ['scope' => ['resource_type' => 'site', 'resource_ids' => ['site:101']], 'steps' => [
             ['id' => 'a', 'target' => ['type' => 'article', 'id' => 'article:1']],

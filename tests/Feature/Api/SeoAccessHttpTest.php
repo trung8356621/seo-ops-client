@@ -296,6 +296,11 @@ final class SeoAccessHttpTest extends TestCase
         {
             public function __construct(private object $counter) {}
 
+            public function latestSyncedPeriod(int $siteId): ?string
+            {
+                return null;
+            }
+
             public function forSite(int $siteId, string $periodKey): GscContext
             {
                 $this->counter->calls++;
@@ -375,6 +380,11 @@ final class SeoAccessHttpTest extends TestCase
     {
         $loader = new class implements GscContextLoader
         {
+            public function latestSyncedPeriod(int $siteId): ?string
+            {
+                return null;
+            }
+
             public function forSite(int $siteId, string $periodKey): GscContext
             {
                 return new GscContext(
@@ -424,6 +434,11 @@ final class SeoAccessHttpTest extends TestCase
     {
         $loader = new class implements GscContextLoader
         {
+            public function latestSyncedPeriod(int $siteId): ?string
+            {
+                return null;
+            }
+
             public function forSite(int $siteId, string $periodKey): GscContext
             {
                 $hasRows = $periodKey === '2026-07';
@@ -521,6 +536,11 @@ final class SeoAccessHttpTest extends TestCase
     {
         $loader = new class implements GscContextLoader
         {
+            public function latestSyncedPeriod(int $siteId): ?string
+            {
+                return null;
+            }
+
             public function forSite(int $siteId, string $periodKey): GscContext
             {
                 return new GscContext(
@@ -568,6 +588,11 @@ final class SeoAccessHttpTest extends TestCase
     {
         $loader = new class implements GscContextLoader
         {
+            public function latestSyncedPeriod(int $siteId): ?string
+            {
+                return null;
+            }
+
             public function forSite(int $siteId, string $periodKey): GscContext
             {
                 return new GscContext(
